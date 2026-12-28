@@ -32,7 +32,7 @@ REMEMBERED = 16
 
 def lines(items: list[dict[str, Any]]) -> str:
     """One item a line, so that the AI can look one up without reading them all."""
-    return "[\n" + ",\n".join(json.dumps(i, ensure_ascii=False, default=str) for i in items) + "\n]"
+    return "[\n" + ",\n".join(json.dumps(i, ensure_ascii=False, default=str, skipkeys=True) for i in items) + "\n]"
 
 
 class Pult:
@@ -82,7 +82,10 @@ class Pult:
         }
 
     async def remember(self) -> None:
-        await self.hass.async_add_executor_job(self.files.save_talk, list(self.talk))
+        try:
+            await self.hass.async_add_executor_job(self.files.save_talk, list(self.talk))
+        except OSError as err:
+            _LOGGER.warning("The conversation is not saved: %s", err)
 
     def before(self) -> str:
         """The conversation up to the request that has just been added, for an AI that starts anew each time."""
@@ -190,7 +193,7 @@ class Pult:
             except ValueError as err:
                 raise InvalidDashboard(f"a file is not valid JSON: {err}") from err
             self.files.check(made, known)
-            check_fields(made["layout"])
+            check_fields(made["layout"], base["layout"])
             return made
 
         said, written = await agent.change(request(files), guide, files, progress)

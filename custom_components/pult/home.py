@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, State
 from homeassistant.helpers import (
     area_registry as ar,
     device_registry as dr,
@@ -18,9 +18,21 @@ ALERTS = {"door", "window", "opening", "garage_door", "moisture", "smoke", "gas"
 
 # What a widget can be told to do. Other attributes are given by name only: some hold places and keys.
 ABILITY = re.compile(
-    r"(min|max|supported|available)_.*|.*_(modes?|list|types|step|action|features)|min|max|step|mode|options"
+    r"(min|max|supported|available)_.*|.*_(modes?|types|step|action|features)|min|max|step|mode|options"
+    r"|(source|sound_mode|effect|fan_speed|activity)_list"
     r"|current_position|percentage|assumed_state"
 )
+
+
+# Service entities whose state is a plain setting. Others may tell an address, a network or a serial number.
+PLAIN = ("binary_sensor", "button", "number", "select", "switch", "update")
+
+
+def _is_private(state: State, entry: er.RegistryEntry | None) -> bool:
+    if state.domain == "text" and state.attributes.get("mode") == "password":
+        return True
+    service = entry and entry.entity_category
+    return bool(service) and state.domain not in PLAIN and "unit_of_measurement" not in state.attributes
 
 
 def abilities(hass: HomeAssistant) -> list[dict[str, Any]]:
@@ -32,7 +44,7 @@ def abilities(hass: HomeAssistant) -> list[dict[str, Any]]:
         if entry and entry.hidden_by:
             continue
         shown = {
-            key: value if ABILITY.fullmatch(key) and len(str(value)) <= 1500 else "…"
+            key: value if ABILITY.fullmatch(str(key)) and len(str(value)) <= 1500 else "…"
             for key, value in state.attributes.items()
             if key not in ("friendly_name", "icon", "entity_picture", "access_token")
         }
@@ -60,7 +72,7 @@ def entities(hass: HomeAssistant, service: bool = False) -> list[dict[str, Any]]
         item = {
             "id": state.entity_id,
             "name": state.name,
-            "state": state.state[:60],
+            "state": "…" if _is_private(state, entry) else state.state[:60],
             "area": area.name if area else None,
             "area_id": area.id if area else None,
             "floor_id": area.floor_id if area else None,

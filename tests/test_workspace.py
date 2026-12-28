@@ -275,3 +275,16 @@ def test_pictures_screens_and_offsets(files):
     made["pages"].pop(0)
     with pytest.raises(Invalid, match="every screen"):
         files.check({**files.load(), "layout": made})
+
+
+def test_an_odd_field_from_before_does_not_stop_the_ai(files):
+    old = layout(title="Hall")
+    workspace.check_fields(layout(title="Hall", w=3), old)
+    with pytest.raises(Invalid, match="colour"):
+        workspace.check_fields(layout(title="Hall", colour="red"), old)
+
+
+@pytest.mark.parametrize("text", ["null", "{}", '["x"]', '[{"who": 1, "text": "a"}]'])
+def test_a_conversation_of_a_wrong_shape_is_forgotten(files, text):
+    files.talk.write_text(text)
+    assert files.load_talk() == []

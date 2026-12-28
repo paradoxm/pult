@@ -23,7 +23,8 @@ user wants more than a flowing page, also `windows`, `pinned`, `tabs`, `ai` and 
 - `at` and `pin` are `top-left top top-right left center right bottom-left bottom bottom-right`.
 - `"offset": [-72, 0]` beside `size` moves it that many pixels right and down from its anchor (negative: left
   and up): the second button of a corner, a lamp on its spot of a plan.
-- A widget with `place` has a transparent background, so a small module works over a picture as it is.
+- A widget with `place` has a transparent background, so a small module works over a picture as it is. With
+  `size` it takes no part in the common surface either, only in one of its own `look`.
 
 **Windows** open over the page: `"windows": [{"id", "title", "w", "widgets", "show"}]`.
 

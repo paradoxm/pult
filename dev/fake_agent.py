@@ -35,6 +35,8 @@ def work(job):
     layout = json.loads(files["layout.json"])
     if "tell me" in text:
         job["result"] = job["prompt"].rsplit("The user asks:\n", 1)[0] + "\n".join(line for line in files["attributes.json"].splitlines() if '"light.' in line or '"camera.' in line)
+    if "thick" in text:
+        files["theme.json"] = json.dumps({**json.loads(files["theme.json"]), "pad": "60px"})
     if "round" in text:
         files["style.md"] = "# House style\n\nRound."
         files["theme.json"] = json.dumps({**json.loads(files["theme.json"]), "surface": "#112233", "edge": "2px solid #ff0000", "radius": "20px", "pad": "10px"})

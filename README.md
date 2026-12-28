@@ -38,7 +38,12 @@ Home Assistant and lives in **Settings → Marketplace**, no longer in the sideb
 2. Adding it only puts it on the list. Open the page of Pult there and press **Install**.
 3. **Settings → Devices & services → Add integration → Pult**, and confirm. Pult then appears in the sidebar.
 
-Updates need a restart of Home Assistant.
+### Update
+
+New versions show up in **Settings** like any other update. The Marketplace looks for them when Home
+Assistant starts and every 48 hours. To get one at once, open **Settings → Marketplace → Pult**, press
+**⋮** at the top right, then **Update information**, and the **Update** button appears. Restart Home
+Assistant afterwards.
 
 ### Connect the AI
 

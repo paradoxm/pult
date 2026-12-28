@@ -11,7 +11,7 @@ const FONT = Promise.all(['normal', 'italic'].map(async style => {
 })).then(rules => rules.join('')).catch(() => '');
 
 const WORDS = {
-  en: {ai: 'AI', close: 'Close', hello: 'Tell me what to change: add a widget, move one, repaint, draw a new one.',
+  en: {ai: 'AI agent', close: 'Close', hello: 'Tell me what to change: add a widget, move one, repaint, draw a new one.',
     events: {keep: 'Kept', revert: 'Put back', undo: 'Undone', stop: 'Stopped'}, ask: 'What should change?', keep: 'Keep', revert: 'Put back', undo: 'Undo', edit: 'Edit', done: 'Done',
     proposed: 'proposed', broken: 'This module does not work', fix: 'Ask AI to fix it', stop: 'Stop', send: 'Send',
     thinking: 'Drawing…', noAi: 'Install the AI Agent add-on to change the dashboard by talking',
@@ -19,7 +19,7 @@ const WORDS = {
     up: 'Up', down: 'Down', toLeft: 'Left', toRight: 'Right', left: 'Earlier', right: 'Later', narrower: 'Narrower', wider: 'Wider', lower: 'Lower', taller: 'Taller',
     remove: 'Remove', sure: 'Do it?', code: 'Code', menu: 'Menu', loading: 'Loading…', failed: 'Could not load the dashboard',
     decide: 'Keep it?'},
-  ru: {ai: 'ИИ', close: 'Закрыть', hello: 'Скажите, что изменить: добавить виджет, переставить, перекрасить, нарисовать новый.',
+  ru: {ai: 'Агент ИИ', close: 'Закрыть', hello: 'Скажите, что изменить: добавить виджет, переставить, перекрасить, нарисовать новый.',
     events: {keep: 'Оставлено', revert: 'Возвращено как было', undo: 'Отменено', stop: 'Остановлено'}, ask: 'Что изменить?', keep: 'Оставить', revert: 'Вернуть', undo: 'Отменить', edit: 'Правка', done: 'Готово',
     proposed: 'предложено', broken: 'Модуль не работает', fix: 'Попросить ИИ починить', stop: 'Стоп', send: 'Отправить',
     thinking: 'Рисую…', noAi: 'Чтобы менять дашборд словами, установите аддон AI Agent',

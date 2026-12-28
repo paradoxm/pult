@@ -79,7 +79,9 @@ export default async (page, panel) => {
   await nap(800);
   const on = await panel.locator('nav .on').boundingBox();
   ok('the chosen page stays in sight', on.x >= 0 && on.x + on.width <= 360, on);
-  await panel.locator('nav button:not(.menu)').first().tap();
+  await panel.locator('nav button:not(.menu)').first().evaluate(node => node.click());
+  await nap(800);
+  ok('the first page brings the menu back', (await panel.locator('.menu').boundingBox()).x >= 0);
   await main.evaluate(node => { node.scrollTop = 0; });
   await nap(1200);
 };

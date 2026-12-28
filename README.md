@@ -2,11 +2,17 @@
 
 **A Home Assistant dashboard you change by talking to it.**
 
+https://github.com/user-attachments/assets/a5684595-3031-4ee4-a4d9-a5fdcc802d2c
+
 ![Pult](docs/pult.png)
 
 Press the AI button in the corner and type *"add a temperature graph for the bedroom"*, *"swap the music and the heating"* or *"make the
 lights blue"*. The change appears on the screen, marked as proposed, with two buttons: **Keep** and
 **Put back**. If there is no widget for what you want, the AI draws one.
+
+> **Needs [AI Agent](https://github.com/paradoxm/ha-addon-ai-agent).** Pult has no AI of its own: every change you ask for
+> is made by this separate Home Assistant add-on, on your own Claude or Google subscription. Without it Pult still
+> works as a dashboard you edit by hand. [How to connect it](#connect-the-ai).
 
 > Early version. It works, but expect rough edges and changes between releases.
 
@@ -36,8 +42,6 @@ lights blue"*. The change appears on the screen, marked as proposed, with two bu
   widget the AI draws follows it.
 - **Editing by hand**, for when moving a widget is quicker than asking.
 - **Tablet and phone**, in English and Russian.
-
-The dashboard works without AI too. You then have the widgets and editing by hand.
 
 ## Install
 

@@ -32,6 +32,8 @@ const WORDS = {
 const CLIP = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.500l-8.300 8.300a5 5 0 0 1-7.100-7.100l8.800-8.800a3.400 3.400 0 0 1 4.800 4.800l-8.700 8.700a1.700 1.700 0 0 1-2.400-2.400l7.900-7.900"/></svg>';
 // The most Claude looks at without shrinking it, and what fits three times in one message of Home Assistant.
 const SHOT = {side: 1568, chars: 1.15e6, count: 3};
+const icon = path => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`;
+const UNDO = icon('M9 5L4 10l5 5M4 10h10a5 5 0 0 1 0 10h-3'), EDIT = icon('M4 20l1-4L16 5l3 3L8 19zM14 7l3 3'), DONE = icon('M5 12l5 5L19 7');
 const SPARK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 3c.7 5 2.500 7.300 8 8-5.500.7-7.300 3-8 8-.7-5-2.500-7.300-8-8 5.500-.7 7.300-3 8-8zM19 15c.3 2 1 2.700 3 3-2 .3-2.700 1-3 3-.3-2-1-2.700-3-3 2-.3 2.700-1 3-3z"/></svg>';
 
 // A door must not open because a widget has a bug: these ask the person each time.
@@ -577,20 +579,24 @@ class PultPanel extends HTMLElement {
     this.nav.hidden = none;
     this.nav.replaceChildren();
     this.tools.replaceChildren();
-    // With no tabs the way to the menu and to editing is the AI window.
-    (none ? this.tools : this.nav).append(
-      el('button', {className: 'menu', textContent: '≡', ariaLabel: this.w.menu,
-        onclick: () => this.dispatchEvent(new CustomEvent('hass-toggle-menu', {bubbles: true, composed: true}))}),
-      ...this.view.layout.pages.filter(page => fits(page) && (!page.hidden || none)).map(page => el('button', {
+    const menu = el('button', {className: 'menu', textContent: '≡', ariaLabel: this.w.menu,
+      onclick: () => this.dispatchEvent(new CustomEvent('hass-toggle-menu', {bubbles: true, composed: true}))});
+    const undo = admin && this.data.versions && !this.data.proposal
+      ? el('button', {textContent: this.w.undo, onclick: () => this.decide('undo')}) : '';
+    const edit = admin && !this.data.proposal && !this.data.busy ? el('button', {textContent: this.editing ? this.w.done : this.w.edit,
+      onclick: () => { this.editing = !this.editing; this.selected = null; this.draw(); }}) : '';
+    if (none) {
+      // With no tabs the way to editing is the AI window, and to the menu too where the sidebar is hidden.
+      for (const [button, icon] of [[undo, UNDO], [edit, this.editing ? DONE : EDIT]]) {
+        if (button) Object.assign(button, {ariaLabel: button.textContent, title: button.textContent, innerHTML: icon});
+      }
+      this.tools.append(this.hasAttribute('narrow') || this.hass.dockedSidebar === 'always_hidden' ? menu : '', undo, edit);
+    } else {
+      this.nav.append(menu, ...this.view.layout.pages.filter(page => fits(page) && !page.hidden).map(page => el('button', {
         className: page.id === this.page ? 'on' : '', textContent: page.title, ariaCurrent: page.id === this.page ? 'page' : null,
         onclick: () => { this.selected = null; this.open(page.id); },
-      })),
-      el('span', {className: 'gap'}),
-      ...(admin && this.data.versions && !this.data.proposal
-        ? [el('button', {textContent: this.w.undo, onclick: () => this.decide('undo')})] : []),
-      ...(admin && !this.data.proposal && !this.data.busy ? [el('button', {textContent: this.editing ? this.w.done : this.w.edit,
-        onclick: () => { this.editing = !this.editing; this.selected = null; this.draw(); }})] : []),
-    );
+      })), el('span', {className: 'gap'}), undo, edit);
+    }
     if (this.tab !== this.page) {
       this.tab = this.page;
       this.nav.querySelector('.on')?.scrollIntoView({block: 'nearest', inline: 'nearest'});
@@ -730,9 +736,9 @@ class PultPanel extends HTMLElement {
     this.tools = el('div', {className: 'tools'});
     this.chat = el('section', {role: 'dialog', ariaLabel: w.ai, hidden: true, onkeydown: event => {
       if (event.key === 'Escape') { event.stopPropagation(); this.openChat(false); this.spark.focus(); }
-    }}, el('header', {}, el('b', {textContent: w.ai}),
+    }}, el('header', {}, el('b', {textContent: w.ai}), this.tools,
       el('button', {textContent: '✕', ariaLabel: w.close, onclick: () => { this.openChat(false); this.spark.focus(); }})),
-    this.tools, this.log, this.choice, this.shots, this.form);
+    this.log, this.choice, this.shots, this.form);
     return [this.chat, this.spark];
   }
 

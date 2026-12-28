@@ -41,11 +41,11 @@ iframe { width: 100%; height: 100%; border: 0; border-radius: var(--radius, 0); 
 .spark { position: absolute; right: 20px; bottom: 20px; z-index: 3; width: 60px; height: 60px; padding: 0; border-radius: 50%; background: var(--bg); border: 2px solid var(--ai); box-shadow: 0 0 var(--glow) var(--ai); display: grid; place-items: center; }
 .spark svg { width: 30px; height: 30px; fill: var(--ai); }
 .waiting::after { content: ''; position: absolute; top: 0; right: 0; width: 14px; height: 14px; border-radius: 50%; background: var(--fg); animation: glow 2.8s ease-in-out infinite; }
-section { position: absolute; right: 20px; bottom: 92px; z-index: 3; width: min(400px, calc(100% - 40px)); max-height: min(520px, calc(100% - 112px)); display: flex; flex-direction: column; background: color-mix(in srgb, var(--ai) 7%, var(--bg)); border: 1px solid color-mix(in srgb, var(--ai) 45%, var(--bg)); border-radius: 16px; overflow: hidden; }
+section { position: absolute; right: 20px; bottom: 92px; z-index: 3; width: min(540px, calc(100% - 40px)); max-height: min(820px, calc(100% - 112px)); display: flex; flex-direction: column; background: color-mix(in srgb, var(--ai) 7%, var(--bg)); border: 1px solid color-mix(in srgb, var(--ai) 45%, var(--bg)); border-radius: 16px; overflow: hidden; }
 :host([data-ai=left]) .spark, :host([data-ai=left]) section { right: auto; left: 20px; }
-.tools { display: flex; flex-wrap: wrap; padding: 0 4px; }
-.tools:empty { display: none; }
-.tools .on { color: var(--ai); }
+.tools { display: flex; margin-left: auto; }
+.tools svg { display: block; width: 22px; height: 22px; margin: auto; }
+.tools button { padding: 0; }
 section header { display: flex; align-items: center; justify-content: space-between; padding: 4px 4px 0 18px; color: var(--ai); }
 .log { flex: 1; min-height: 0; overflow: auto; padding: 4px 18px 12px; display: flex; flex-direction: column; gap: 10px; }
 .log p { margin: 0; overflow-wrap: anywhere; white-space: pre-line; }
@@ -60,7 +60,8 @@ section header { display: flex; align-items: center; justify-content: space-betw
 form { display: flex; border-top: 1px solid color-mix(in srgb, var(--ai) 45%, var(--bg)); padding: 4px; }
 form button { color: var(--ai); }
 .clip { flex: none; padding: 0; display: grid; place-items: center; }
-.clip svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.clip svg { width: 24px; height: 24px; }
+.clip svg, .tools svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .shots { display: flex; gap: 10px; padding: 0 18px 12px; }
 .shots button { position: relative; padding: 0; width: 84px; height: 60px; border: 1px solid color-mix(in srgb, var(--ai) 45%, var(--bg)); border-radius: 8px; overflow: hidden; }
 .shots img { display: block; width: 100%; height: 100%; object-fit: cover; }
@@ -79,7 +80,11 @@ input::placeholder { color: var(--dim); opacity: 1; }
   .widget, .widget.at { grid-area: auto / auto / span var(--h) / span var(--p); }
   .layer { padding: 12px; }
   .window { width: 100%; }
-  section, :host([data-ai=left]) section { right: 0; left: 0; bottom: 0; width: 100%; max-height: 60%; border-radius: 16px 16px 0 0; border-width: 1px 0 0; }
+  section, :host([data-ai=left]) section { right: 0; left: 0; bottom: 0; width: 100%; max-height: 85%; border-radius: 16px 16px 0 0; border-width: 1px 0 0; }
+  section:not([hidden]) + .spark { display: none; }
+}
+@media (min-width: 701px) and (max-height: 500px) {
+  section { bottom: 8px; max-height: calc(100% - 16px); }
   section:not([hidden]) + .spark { display: none; }
 }
 @media (min-width: 701px) {

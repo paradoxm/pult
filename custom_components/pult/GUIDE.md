@@ -59,7 +59,8 @@ cannot see the image: ask where things are, or say that the places are a guess.
 Each of the two needs a page that is not `hidden`. A button that opens a page of one screen takes the same
 `screen`: on the other one it does nothing.
 
-**The frame.** `"tabs"`: `top` (as it is without it), `bottom`, `left` or `none`. `"ai"`: the corner of the AI
+**The frame.** `"tabs"`: `top` (as it is without it), `bottom`, `left` or `none`; with `none` every page needs
+a widget that opens the others. `"ai"`: the corner of the AI
 button, `right` or `left`.
 
 ## theme.json

@@ -72,7 +72,8 @@ Assistant afterwards.
 Pult talks to [AI Agent](https://github.com/paradoxm/ha-addon-ai-agent), a Home Assistant add-on that
 runs Claude Code or Google Antigravity on your own subscription.
 
-1. Install AI Agent and sign in to one of the two.
+1. Install [AI Agent](https://github.com/paradoxm/ha-addon-ai-agent#install), 1.6.1 or newer, and sign in to one of the two. It is not
+   in the Marketplace: its page says which address to add to the add-on store.
 2. In its **Configuration** set `api_token`: invent any 16 or more letters and digits. Save and
    restart the add-on.
 
@@ -90,7 +91,7 @@ A widget written by an AI is code, so Pult does not trust it.
 - Each module runs in its own sandboxed frame, with no access to the page, your session or the
   entities of other widgets. It sees and controls only the entities it is bound to.
 - While a change is only proposed, its widgets cannot control anything.
-- Locks, alarms, gates, garage doors, valves and sirens ask you before every action. If your alarm has a code, the
+- Locks, alarms, gates, garage doors, valves, sirens and lawn mowers ask you before every action. If your alarm has a code, the
   panel asks for it and the module never sees it.
 - A module that breaks goes dark alone. The rest of the page and the **Put back** button keep working.
 - The AI edits a copy of the dashboard's files. It has no access to Home Assistant, its files or its
@@ -125,11 +126,12 @@ dev/run.sh           # a throwaway Home Assistant with demo devices and a stand-
 dev/check_addon.sh   # finding the AI Agent add-on, needs Docker
 ```
 
-With the throwaway home running, `dev/flows.mjs`, `dev/places.mjs` and `dev/frames.mjs` try the dashboard in
-a browser (`node shot.mjs out.png 1400 900 places.mjs`), and `dev/check_server.py` tries what the server
-promises. Start the home afresh before each. GitHub runs them all for every pull request.
+The throwaway home opens on `http://127.0.0.1:8124`, user `test`, password `test-only`. With it running, `dev/flows.mjs`,
+`dev/places.mjs`, `dev/frames.mjs` and `dev/phone.mjs` try the dashboard in a browser (`node shot.mjs out.png 1400 900 places.mjs`),
+and `dev/check_server.py` tries what the server promises. Start the home afresh before each. GitHub runs them all for
+every pull request.
 
-It opens on `http://127.0.0.1:8124`, user `test`, password `test-only`.
+Pull requests are welcome. `main` changes only through them.
 
 ## Licence
 

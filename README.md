@@ -54,7 +54,7 @@ runs Claude Code or Google Antigravity on your own subscription.
 2. In its **Configuration** set `api_token`: invent any 16 or more letters and digits. Save and
    restart the add-on.
 
-That is all. Pult asks the Supervisor for the add-on's address and this token by itself, and there is
+That is all. The settings of the Pult integration say whether AI Agent is found and connected. Pult asks the Supervisor for the add-on's address and this token by itself, and there is
 no port to open. Only if AI Agent runs on another machine, enter its address, such as
 `http://192.168.1.10:7682`, and the same token in the settings of the Pult integration.
 

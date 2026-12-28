@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Pult",
-        "description": "Install the AI Agent add-on to change the dashboard by talking to it, or give its address if it runs elsewhere. You can leave both fields empty: the dashboard works without AI, and connects by itself once the add-on is installed.",
+        "description": "❌ **AI Agent is not found on this Home Assistant.** The dashboard works without it, but cannot be changed by talking.\n\n[Add the AI Agent repository]({install}), then install **AI Agent** from the add-on store ([what it is]({about})). Pult finds it by itself. Leave both fields empty, or fill them in if AI Agent runs on another machine.",
         "data": {
           "url": "AI Agent address",
           "token": "AI Agent API token",
@@ -17,7 +17,29 @@
       },
       "addon": {
         "title": "Pult",
-        "description": "AI Agent is found on this Home Assistant and will be connected by itself.",
+        "description": "✅ **AI Agent is found and connected.** Pult takes its address and token by itself, there is nothing to fill in.",
+        "data": {
+          "agent": "Agent",
+          "model": "Model"
+        },
+        "data_description": {
+          "model": "opus always means the newest Claude Opus."
+        }
+      },
+      "addon_problem": {
+        "title": "Pult",
+        "description": "⚠️ **AI Agent is found but does not answer:** {reason}\n\nCheck that the add-on is running and signed in. You can save now: Pult connects by itself once it works.",
+        "data": {
+          "agent": "Agent",
+          "model": "Model"
+        },
+        "data_description": {
+          "model": "opus always means the newest Claude Opus."
+        }
+      },
+      "addon_no_token": {
+        "title": "Pult",
+        "description": "⚠️ **AI Agent is found, but has no token.** Open the AI Agent add-on, Configuration, invent an api_token of at least 16 letters and digits, save and restart the add-on. You can save now: Pult connects by itself afterwards.",
         "data": {
           "agent": "Agent",
           "model": "Model"
@@ -28,8 +50,7 @@
       }
     },
     "error": {
-      "agent": "Could not connect: {reason}",
-      "token_missing": "Its API token is not set yet. Open the AI Agent add-on, Configuration, invent an api_token of at least 16 letters and digits, save and restart the add-on. You can go on now and do it later."
+      "agent": "Could not connect: {reason}"
     },
     "abort": {
       "single_instance_allowed": "Pult"
@@ -39,7 +60,54 @@
     "step": {
       "init": {
         "title": "Pult",
-        "description": "Leave the address empty to use the AI Agent add-on on this Home Assistant. Fill it in only if AI Agent runs elsewhere.",
+        "description": "❌ **AI Agent is not found on this Home Assistant.** The dashboard works without it, but cannot be changed by talking.\n\n[Add the AI Agent repository]({install}), then install **AI Agent** from the add-on store ([what it is]({about})). Pult finds it by itself. Leave both fields empty, or fill them in if AI Agent runs on another machine.",
+        "data": {
+          "url": "AI Agent address",
+          "token": "AI Agent API token",
+          "agent": "Agent",
+          "model": "Model"
+        },
+        "data_description": {
+          "url": "For example {example}. The port is opened on the add-on's Network tab.",
+          "model": "opus always means the newest Claude Opus."
+        }
+      },
+      "addon": {
+        "title": "Pult",
+        "description": "✅ **AI Agent is found and connected.** Pult takes its address and token by itself, there is nothing to fill in.",
+        "data": {
+          "agent": "Agent",
+          "model": "Model"
+        },
+        "data_description": {
+          "model": "opus always means the newest Claude Opus."
+        }
+      },
+      "addon_problem": {
+        "title": "Pult",
+        "description": "⚠️ **AI Agent is found but does not answer:** {reason}\n\nCheck that the add-on is running and signed in. You can save now: Pult connects by itself once it works.",
+        "data": {
+          "agent": "Agent",
+          "model": "Model"
+        },
+        "data_description": {
+          "model": "opus always means the newest Claude Opus."
+        }
+      },
+      "addon_no_token": {
+        "title": "Pult",
+        "description": "⚠️ **AI Agent is found, but has no token.** Open the AI Agent add-on, Configuration, invent an api_token of at least 16 letters and digits, save and restart the add-on. You can save now: Pult connects by itself afterwards.",
+        "data": {
+          "agent": "Agent",
+          "model": "Model"
+        },
+        "data_description": {
+          "model": "opus always means the newest Claude Opus."
+        }
+      },
+      "typed": {
+        "title": "Pult",
+        "description": "Pult uses AI Agent at the address below. Clear the address to use the add-on on this Home Assistant instead.",
         "data": {
           "url": "AI Agent address",
           "token": "AI Agent API token",

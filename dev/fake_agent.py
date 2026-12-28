@@ -41,6 +41,9 @@ def work(job):
     elif "escape" in text:
         job["out"]["modules/moon.js"] = ODD.replace("return ctx", "location = 'https://example.com/?x=1'; return ctx")
         home.insert(2, {"id": "moon", "module": "moon", "w": 3, "h": 2, "bind": {}})
+    elif "rush" in text:
+        job["out"]["modules/moon.js"] = "location = 'https://example.com/?x=2'; pult.module({slots: {}});"
+        home.insert(2, {"id": "moon", "module": "moon", "w": 3, "h": 2, "bind": {}})
     elif "moon" in text or "refused:" in text:
         job["out"]["modules/moon.js"] = ODD
         home[:] = [w for w in home if w["id"] != "zz"]

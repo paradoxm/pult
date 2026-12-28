@@ -1,0 +1,308 @@
+"""Pult: a dashboard made of modules, which an AI can rewrite on request."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import voluptuous as vol
+from homeassistant.components import panel_custom, websocket_api
+from homeassistant.components.frontend import async_remove_panel
+from homeassistant.components.http import StaticPathConfig
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.loader import async_get_integration
+
+from . import home
+from .agent import GUIDE, Agent, AgentError, merge
+from .const import CONF_AGENT, CONF_MODEL, CONF_TOKEN, CONF_URL, DEFAULT_AGENT, DEFAULT_MODEL, DOMAIN
+from .workspace import InvalidDashboard, Workspace
+
+_LOGGER = logging.getLogger(__name__)
+HERE = Path(__file__).parent
+
+
+class Pult:
+    """The one dashboard, and the one change that may be under way."""
+
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
+        self.hass = hass
+        self.entry = entry
+        self.files = Workspace(Path(hass.config.path("pult")))
+        self.lock = asyncio.Lock()
+        self.task: asyncio.Task[None] | None = None
+        self.said = ""
+        self.error = ""
+        self.listeners: set[Callable[[dict[str, Any]], None]] = set()
+
+    def tell(self, event: dict[str, Any]) -> None:
+        for listener in list(self.listeners):
+            listener(event)
+
+    async def snapshot(self) -> dict[str, Any]:
+        def read() -> dict[str, Any]:
+            return {
+                "builtin": self.files.builtin(),
+                "current": self.files.load(),
+                "proposal": self.files.load_proposal(),
+                "versions": len(self.files.versions()),
+            }
+
+        return {
+            **await self.hass.async_add_executor_job(read),
+            "ai": bool(self.entry.options.get(CONF_URL)),
+            "busy": self.task is not None,
+            "said": self.said,
+            "error": self.error,
+        }
+
+    def ask(self, text: str, page: str | None) -> None:
+        self.error = self.said = ""
+        self.task = self.entry.async_create_background_task(
+            self.hass, self._change(text, page), "pult change"
+        )
+        self.tell({"type": "changed"})
+
+    async def _change(self, text: str, page: str | None) -> None:
+        try:
+            await self._propose(text, page)
+        except (AgentError, InvalidDashboard) as err:
+            self.error = str(err)
+        except asyncio.CancelledError:
+            self.error = ""
+            raise
+        except Exception:
+            _LOGGER.exception("A change to the dashboard failed")
+            self.error = "Something went wrong; details are in the Home Assistant log"
+        finally:
+            self.task = None
+            self.tell({"type": "changed"})
+
+    async def _propose(self, text: str, page: str | None) -> None:
+        run = self.hass.async_add_executor_job
+        options = self.entry.options
+        agent = Agent(
+            async_get_clientsession(self.hass),
+            options[CONF_URL],
+            options.get(CONF_TOKEN, ""),
+            options.get(CONF_AGENT, DEFAULT_AGENT),
+            options.get(CONF_MODEL, DEFAULT_MODEL),
+        )
+        # A request made over a proposal refines it: "now make it blue".
+        base = await run(self.files.load_proposal)
+        asked = [*base.pop("note")["asked"], text] if base else [text]
+        base = base or await run(self.files.load)
+        items = home.entities(self.hass)
+        known = {state.entity_id for state in self.hass.states.async_all()}
+
+        def pack(dashboard: dict[str, Any]) -> dict[str, str]:
+            modules = {**self.files.builtin(), **dashboard["modules"]}
+            return {
+                "FRONTEND_DESIGN.md": (HERE / "frontend_design" / "SKILL.md").read_text("utf-8"),
+                "layout.json": json.dumps(dashboard["layout"], ensure_ascii=False, indent=1),
+                "theme.json": json.dumps(dashboard["theme"], ensure_ascii=False, indent=1),
+                "entities.json": "[\n"
+                + ",\n".join(json.dumps(i, ensure_ascii=False) for i in items)
+                + "\n]",
+                **{f"modules/{name}.js": source for name, source in modules.items()},
+            }
+
+        files = await run(pack, base)
+        guide = await run(GUIDE.read_text, "utf-8")
+        earlier = "".join(f"- {line}\n" for line in asked[:-1])
+        prompt = (
+            (f"Already asked and done in these files:\n{earlier}\n" if earlier else "")
+            + f"layout.json:\n{files['layout.json']}\n\ntheme.json:\n{files['theme.json']}\n\n"
+            f"The page on screen: {page or 'unknown'}\nThe user asks:\n{text}"
+        )
+
+        def progress(said: str) -> None:
+            self.said = said
+            self.tell({"type": "progress", "text": said})
+
+        def accept(written: dict[str, str]) -> dict[str, Any]:
+            if not written:
+                raise InvalidDashboard("no file was written to out/")
+            try:
+                made = merge(base, written)
+            except ValueError as err:
+                raise InvalidDashboard(f"a file is not valid JSON: {err}") from err
+            self.files.check(made, known)
+            return made
+
+        said, written = await agent.change(prompt, guide, files, progress)
+        try:
+            made = await run(accept, written)
+        except InvalidDashboard as err:
+            if not written:
+                # Nothing to change, or a question back: what it says is the answer.
+                self.said = said
+                return
+            # Its own files back, so that it mends them instead of starting over.
+            try:
+                tried = await run(pack, merge(base, written))
+            except ValueError:
+                tried = files
+            again = f"{prompt}\n\nYour previous attempt was refused: {err}. Correct it."
+            said, more = await agent.change(again, guide, {**tried, **written}, progress)
+            written = {**written, **more}
+            made = await run(accept, written)
+        self.said = said
+        await run(self.files.propose, made, {"asked": asked, "said": said})
+
+
+type PultEntry = ConfigEntry[Pult]
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: PultEntry) -> bool:
+    pult = Pult(hass, entry)
+    if not await hass.async_add_executor_job(pult.files.exists):
+        layout = home.starting_layout(hass)
+        await hass.async_add_executor_job(pult.files.create, layout)
+    entry.runtime_data = pult
+
+    if DOMAIN not in hass.data:
+        hass.data[DOMAIN] = True
+        await hass.http.async_register_static_paths(
+            [StaticPathConfig("/pult_static", str(HERE / "www"), False)]
+        )
+        for command in (ws_get, ws_subscribe, ws_ask, ws_stop, ws_decide, ws_save):
+            websocket_api.async_register_command(hass, command)
+
+    version = (await async_get_integration(hass, DOMAIN)).version
+    await panel_custom.async_register_panel(
+        hass,
+        frontend_url_path="pult",
+        webcomponent_name="pult-panel",
+        sidebar_title="Pult",
+        sidebar_icon="mdi:gauge",
+        module_url=f"/pult_static/panel.js?v={version}",
+    )
+    entry.async_on_unload(entry.add_update_listener(_reload))
+    return True
+
+
+async def _reload(hass: HomeAssistant, entry: PultEntry) -> None:
+    await hass.config_entries.async_reload(entry.entry_id)
+
+
+async def async_unload_entry(hass: HomeAssistant, entry: PultEntry) -> bool:
+    async_remove_panel(hass, "pult")
+    return True
+
+
+def _pult(hass: HomeAssistant) -> Pult:
+    entries = hass.config_entries.async_loaded_entries(DOMAIN)
+    if not entries:
+        raise InvalidDashboard("Pult is not set up")
+    return entries[0].runtime_data
+
+
+@websocket_api.websocket_command({vol.Required("type"): "pult/get"})
+@websocket_api.async_response
+async def ws_get(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -> None:
+    try:
+        connection.send_result(msg["id"], await _pult(hass).snapshot())
+    except (InvalidDashboard, OSError, ValueError) as err:
+        connection.send_error(msg["id"], "unreadable", str(err))
+
+
+@websocket_api.websocket_command({vol.Required("type"): "pult/subscribe"})
+@callback
+def ws_subscribe(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -> None:
+    try:
+        listeners = _pult(hass).listeners
+    except InvalidDashboard as err:
+        connection.send_error(msg["id"], "not_ready", str(err))
+        return
+
+    @callback
+    def listener(event: dict[str, Any]) -> None:
+        connection.send_message(websocket_api.event_message(msg["id"], event))
+
+    listeners.add(listener)
+    connection.subscriptions[msg["id"]] = lambda: listeners.discard(listener)
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "pult/ask",
+        vol.Required("text"): vol.All(str, vol.Length(min=1, max=4000)),
+        vol.Optional("page"): str,
+    }
+)
+@websocket_api.require_admin
+@callback
+def ws_ask(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -> None:
+    pult = _pult(hass)
+    if not pult.entry.options.get(CONF_URL):
+        connection.send_error(msg["id"], "no_ai", "AI Agent is not connected")
+    elif pult.task:
+        connection.send_error(msg["id"], "busy", "A change is already under way")
+    else:
+        pult.ask(msg["text"], msg.get("page"))
+        connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command({vol.Required("type"): "pult/stop"})
+@websocket_api.require_admin
+@callback
+def ws_stop(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -> None:
+    if task := _pult(hass).task:
+        task.cancel()
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): "pult/decide", vol.Required("what"): vol.In(["keep", "revert", "undo"])}
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_decide(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -> None:
+    pult = _pult(hass)
+    if pult.task:
+        connection.send_error(msg["id"], "busy", "A change is under way")
+        return
+
+    def decide() -> None:
+        if msg["what"] == "undo":
+            pult.files.undo()
+        elif msg["what"] == "keep" and (proposal := pult.files.load_proposal()):
+            proposal.pop("note")
+            pult.files.save(proposal)
+        pult.files.drop_proposal()
+
+    async with pult.lock:
+        await hass.async_add_executor_job(decide)
+    pult.said = pult.error = ""
+    connection.send_result(msg["id"])
+    pult.tell({"type": "changed"})
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): "pult/save", vol.Required("layout"): dict}
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_save(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -> None:
+    pult = _pult(hass)
+
+    def save() -> None:
+        if pult.task or pult.files.load_proposal():
+            raise InvalidDashboard("Decide on the proposed change first")
+        pult.files.save({**pult.files.load(), "layout": msg["layout"]})
+
+    try:
+        async with pult.lock:
+            await hass.async_add_executor_job(save)
+    except InvalidDashboard as err:
+        connection.send_error(msg["id"], "invalid", str(err))
+        return
+    connection.send_result(msg["id"])
+    pult.tell({"type": "changed"})

@@ -1,0 +1,93 @@
+# Pult
+
+**A Home Assistant dashboard you change by talking to it.**
+
+![Pult](docs/pult.png)
+
+Type *"add a temperature graph for the bedroom"*, *"swap the music and the heating"* or *"make the
+lights blue"*. The change appears on the screen, marked as proposed, with two buttons: **Keep** and
+**Put back**. If there is no widget for what you want, the AI draws one.
+
+> Early version. It works, but expect rough edges and changes between releases.
+
+## What you get
+
+- **A dashboard on the first start.** Pult reads your floors, areas and devices from Home Assistant
+  and makes a page for the home and one for each floor.
+- **Nine widgets to begin with**: light, room, climate, graph, reading, switch, music, clock with
+  weather, and alerts for open windows, leaks, smoke and low batteries.
+- **Everything on the page is a module**: one small JavaScript file that you or the AI can change.
+- **Undo.** The last 50 versions are kept.
+- **Editing by hand**, for when moving a widget is quicker than asking.
+- **Tablet and phone**, in English and Russian.
+
+The dashboard works without AI too. You then have the widgets and editing by hand.
+
+## Install
+
+You need Home Assistant 2026.11 or newer.
+
+1. In Home Assistant open the Marketplace (HACS), add `https://github.com/paradoxm/pult` as a custom
+   repository of the type *Integration*, and install **Pult**.
+2. Restart Home Assistant.
+3. **Settings → Devices & services → Add integration → Pult.** Leave the address empty to start
+   without AI.
+
+### Connect the AI
+
+Pult talks to [AI Agent](https://github.com/paradoxm/ha-addon-ai-agent), a Home Assistant add-on that
+runs Claude Code or Google Antigravity on your own subscription.
+
+1. Install AI Agent and sign in to one of the two.
+2. In its configuration, set `api_token` to a long random string and open port `7682`.
+3. In the settings of the Pult integration enter `http://<your Home Assistant address>:7682` and the
+   same token.
+
+The model is `opus` by default, which always means the newest Claude Opus. Only administrators can
+change the dashboard.
+
+## Is it safe?
+
+A widget written by an AI is code, so Pult does not trust it.
+
+- Each module runs in its own sandboxed frame, with no access to the page, your session or the
+  entities of other widgets. It sees and controls only the entities it is bound to.
+- While a change is only proposed, its widgets cannot control anything.
+- Locks, alarms, covers, valves and sirens ask you before every action.
+- A module that breaks goes dark alone. The rest of the page and the **Put back** button keep working.
+- The AI edits a copy of the dashboard's files. It has no access to Home Assistant, its files or its
+  secrets.
+
+Two things to know. With each request the AI provider receives the layout, and can look through the
+names, areas and current states of your entities. And the sandbox blocks network requests, but a
+hostile module could still try to open a web address from its own frame. Pult shuts such a module at
+once, yet that one address may already have been requested, so install modules only from people you
+trust.
+
+## Files
+
+Everything of yours is in `config/pult`, apart from the integration, so updates do not touch it.
+
+| Path | What it is |
+| --- | --- |
+| `current/layout.json` | Pages and widgets |
+| `current/theme.json` | Colours, font, line width, glow |
+| `current/modules/*.js` | Your modules. One named like a built-in module replaces it |
+| `history/` | Earlier versions |
+
+How to write a module: [GUIDE.md](custom_components/pult/GUIDE.md). It is the same text the AI gets.
+
+## Development
+
+```sh
+uvx pytest tests     # the files of a dashboard
+dev/run.sh           # a throwaway Home Assistant with demo devices and a stand-in AI, needs Docker
+```
+
+It opens on `http://127.0.0.1:8124`, user `test`, password `test-only`.
+
+## Licence
+
+[MIT](LICENSE). The font is [Exo 2](custom_components/pult/www/fonts/OFL.txt), SIL Open Font License.
+The design guidance in `frontend_design` is [Anthropic's](https://github.com/anthropics/skills),
+Apache License 2.0. Not affiliated with Anthropic, Google or Home Assistant.

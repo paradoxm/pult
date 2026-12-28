@@ -1,0 +1,47 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Pult",
+        "description": "Чтобы менять дашборд словами, подключите аддон AI Agent. Без адреса дашборд работает без ИИ.",
+        "data": {
+          "url": "Адрес AI Agent",
+          "token": "Ключ API из настроек AI Agent (api_token)",
+          "agent": "Агент",
+          "model": "Модель"
+        },
+        "data_description": {
+          "url": "Например, http://homeassistant.local:7682. Порт открывается в настройках сети аддона.",
+          "model": "opus всегда означает самую новую версию Claude Opus."
+        }
+      }
+    },
+    "error": {
+      "agent": "Не удалось подключиться: {reason}"
+    },
+    "abort": {
+      "single_instance_allowed": "Pult"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Pult",
+        "description": "Чтобы менять дашборд словами, подключите аддон AI Agent. Без адреса дашборд работает без ИИ.",
+        "data": {
+          "url": "Адрес AI Agent",
+          "token": "Ключ API из настроек AI Agent (api_token)",
+          "agent": "Агент",
+          "model": "Модель"
+        },
+        "data_description": {
+          "url": "Например, http://homeassistant.local:7682. Порт открывается в настройках сети аддона.",
+          "model": "opus всегда означает самую новую версию Claude Opus."
+        }
+      }
+    },
+    "error": {
+      "agent": "Не удалось подключиться: {reason}"
+    }
+  }
+}

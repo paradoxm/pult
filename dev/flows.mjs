@@ -1,0 +1,76 @@
+// Every road a person can take, against the stand-in AI. Prints one line for each check.
+export default async (page, panel) => {
+  const ok = (name, pass, more = '') => console.log(pass ? 'ok  ' : 'FAIL', name, pass ? '' : more);
+  const get = () => page.evaluate(() => document.querySelector('home-assistant').hass.callWS({type: 'pult/get'}));
+  const state = id => page.evaluate(id => document.querySelector('home-assistant').hass.states[id], id);
+  const ask = async text => {
+    await panel.locator('footer input').fill(text);
+    await panel.locator('footer input').press('Enter');
+    await page.waitForTimeout(1500);
+  };
+  const press = async name => { await panel.getByRole('button', {name, exact: true}).click(); await page.waitForTimeout(900); };
+  const ids = data => data.layout.pages[0].widgets.map(w => w.id).join();
+
+  const light = panel.locator('[data-id=w3]'), bound = (await get()).current.layout.pages[0].widgets[2].bind.light;
+  const box = await light.boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + 24);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 + 60, box.y + 34, {steps: 5});
+  await page.mouse.up();
+  await page.waitForTimeout(1200);
+  const lit = await state(bound);
+  ok('dragging the arc sets brightness', lit.state === 'on' && Math.abs(lit.attributes.brightness / 2.55 - 57) < 8, JSON.stringify([lit.state, lit.attributes.brightness]));
+  await page.screenshot({path: '/tmp/f1.png'});
+  const before = ids((await get()).current);
+
+  await ask('add a moon');
+  let data = await get();
+  ok('a request becomes a proposal', !!data.proposal && !ids(data.current).includes('moon'), data.error);
+  await page.screenshot({path: '/tmp/f2.png'});
+  await panel.locator('[data-id=w3] iframe').click({position: {x: 280, y: 200}, timeout: 4000});
+  await page.waitForTimeout(600);
+  ok('a proposed dashboard still controls nothing', (await state(bound)).state === 'on');
+  await press('Вернуть');
+  data = await get();
+  ok('putting back leaves no trace', !data.proposal && ids(data.current) === before && data.versions === 0);
+
+  await ask('add a moon');
+  await press('Оставить');
+  data = await get();
+  ok('keeping saves it, with a version to go back to', ids(data.current).includes('moon') && data.versions === 1);
+  await press('Отменить');
+  data = await get();
+  ok('undo brings the old one back', ids(data.current) === before && !data.current.modules.moon);
+
+  await ask('make light blue');
+  await ask('swap the big ones');
+  data = await get();
+  ok('a second request builds on the first', data.proposal.theme.light === '#3aa0ff' && ids(data.proposal) !== before && data.proposal.note.asked.length === 2);
+  await press('Вернуть');
+
+  await ask('refused once');
+  data = await get();
+  ok('an impossible layout goes back to the AI once', !!data.proposal && ids(data.proposal).includes('moon'), data.error);
+  await press('Вернуть');
+
+  await ask('broken please');
+  ok('a broken module goes dark alone', await panel.locator('.broken').count() === 1 && await panel.locator('.widget').count() > 5);
+  await page.screenshot({path: '/tmp/f3.png'});
+  await press('Вернуть');
+  ok('and the way back still works', await panel.locator('.broken').count() === 0);
+
+  await ask('escape');
+  ok('a module that opens another page is shut', await panel.locator('.broken').count() === 1);
+  await press('Вернуть');
+
+  await press('Правка');
+  await panel.locator('.pick').nth(2).click();
+  await panel.getByRole('button', {name: 'Позже'}).click();
+  await page.waitForTimeout(900);
+  await page.screenshot({path: '/tmp/f4.png'});
+  data = await get();
+  ok('editing by hand moves a widget', data.current.layout.pages[0].widgets[3].id === 'w3', ids(data.current));
+  await press('Готово');
+  await press('Отменить');
+  ok('and can be undone', ids((await get()).current) === before);
+};

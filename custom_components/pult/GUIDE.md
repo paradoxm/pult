@@ -1,0 +1,64 @@
+# Pult: the contract
+
+## layout.json
+
+`{"pages": [{"id", "title", "widgets": [{"id", "module", "w", "h", "bind", "options"}]}]}`
+
+- Widgets flow in list order, left to right, over 12 columns. To move a widget, move it in the list.
+- `w` is 1–12 columns, `h` is 1–12 rows of 84 px plus a 12 px gap. A tablet shows about 7 rows. On a
+  phone there are 4 columns: `w` up to 3 takes 2 of them, anything wider takes all 4.
+- Ids are unique, lower-case latin letters, digits, `_`, `-`. Keep the ids of widgets that stay.
+- `bind` maps a slot of the module to an entity id, or to a list for a slot with `many`.
+- `options` is passed to the module; `title` is what a widget is called on screen.
+
+## theme.json
+
+CSS values that every module gets as variables: `--bg --fg --dim --off --light --heat --cool --ai
+--alarm --ok --font --stroke --glow`. Change a colour here, not in modules, unless the user means one
+widget only; for one widget use its `options`.
+
+## A module: one file, modules/<name>.js
+
+```js
+pult.module({
+  title: {en: 'Switch', ru: 'Выключатель'},
+  slots: {it: {domain: ['switch', 'light']}, other: {domain: ['sensor'], many: true, optional: true}},
+  css: `.name { font-size: 18px }`,
+  setup(root, api) {
+    root.innerHTML = '<button><b class="name"></b><span></span></button>';
+    root.querySelector('button').onclick = () => api.call('it', 'toggle');
+    return ctx => {                       // runs now and on every change of state or size
+      const it = ctx.it;                  // null when the slot is not bound or the entity is gone
+      root.querySelector('.name').textContent = ctx.options.title || it?.name || '';
+      root.querySelector('span').textContent = !it?.ok ? ctx.t('n/a', 'нет связи') : it.state;
+    };
+  },
+});
+```
+
+- `ctx.<slot>` is `{id, name, state, num, on, ok, unit, attr, changed}`, or a list of them for `many`.
+  `ok` is false when the entity is unavailable, `num` is the state as a number or null.
+- `ctx`: also `width`, `height` in pixels, `options`, `lang`, `t(en, ru)`, `fmt(number, digits)`.
+- `api.call(slot, service, data, index)` calls a service of that entity's own domain on it alone.
+  `api.history(slot, hours, index)` gives a promise of `[[milliseconds, number], …]`.
+  `api.more(slot, index)` opens Home Assistant's dialog for the entity.
+- A module lives in a sandboxed frame: no network, no imports, no images by URL, no storage, no access
+  to the page or to entities outside `bind`. Draw with HTML, CSS and inline SVG.
+- Never put an entity id, a room name or a person's name in a module: they belong in `bind` and
+  `options`. The same module must work in another home.
+- Put text on screen with `textContent`, never `innerHTML`, when it comes from `ctx`.
+- Never call a service from `setup` or from an update, only in answer to a touch.
+
+## House style
+
+An instrument from the near future: pure black, thin luminous arcs and lines, large slanted digits, air.
+
+- No boxes, no cards, no borders around a widget, no blur, no shadow other than a soft glow.
+- One reading dominates a widget. Digits are italic, weight 300–500, as large as the space allows.
+- Colour carries meaning only: `--light` light, `--heat` heating, `--cool` cooling, `--ai` anything the
+  AI says, `--alarm` alarm, `--ok` safe. Everything else is `--fg`, `--dim` or `--off`.
+- State is never told by colour alone: add a word, a position or a shape.
+- Progress is an arc or a row of segments with a bright round marker at the current value.
+- Nothing under 14 px, touch targets at least 44 px. It is read from two metres.
+- Fit the size given: use `ctx.width` and `ctx.height`, drop details in a small widget, never scroll.
+- Real `<button>`s with an `aria-label` when they have no text. No motion except to show a change.

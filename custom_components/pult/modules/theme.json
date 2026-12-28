@@ -1,0 +1,17 @@
+{
+  "bg": "#000000",
+  "fg": "#ffffff",
+  "dim": "#9aa3ad",
+  "off": "#3a424b",
+  "light": "#ffc247",
+  "heat": "#ff6a1f",
+  "cool": "#4db8ff",
+  "ai": "#59d0ff",
+  "alarm": "#ff3b4e",
+  "ok": "#5fe3a1",
+  "font": "\"Exo 2\", \"Saira\", \"Segoe UI\", Roboto, system-ui, sans-serif",
+  "stroke": "3px",
+  "glow": "10px",
+  "gap": "12px",
+  "row": "84px"
+}

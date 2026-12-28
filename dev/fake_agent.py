@@ -1,0 +1,89 @@
+"""A stand-in for the AI Agent add-on: the same routes, canned changes."""
+
+import json
+import re
+import uuid
+
+from aiohttp import web
+
+JOBS: dict[str, dict] = {}
+ODD = "pult.module({title: {en: 'Moon'}, slots: {}, css: '', setup(root) { root.innerHTML = '<h1 style=\"color:var(--ai);font-style:italic\">☾ 73 %</h1>'; return ctx => {}; }});"
+
+
+@web.middleware
+async def token(request, handler):
+    if request.headers.get("Authorization") != "Bearer test":
+        return web.json_response({"error": "bad token"}, status=401)
+    return await handler(request)
+
+
+async def create(request):
+    body = await request.json()
+    job = {"id": uuid.uuid4().hex[:12], "status": "created", "in": {}, "out": {}, **body}
+    JOBS[job["id"]] = job
+    return web.json_response({"id": job["id"]})
+
+
+async def upload(request):
+    JOBS[request.match_info["id"]]["in"][request.match_info["path"]] = await request.text()
+    return web.json_response({}, status=201)
+
+
+def work(job):
+    text = job["prompt"].rsplit("The user asks:\n", 1)[1]
+    files = job["in"]
+    layout = json.loads(files["layout.json"])
+    home = layout["pages"][0]["widgets"]
+    if "broken" in text:
+        files["modules/clock.js"] = "pult.module({setup() { throw new Error('boom'); }});"
+    elif "refused" in text and "refused:" not in text:
+        layout["pages"][0]["widgets"].append({"id": "zz", "module": "nope", "w": 3, "h": 2})
+    elif "escape" in text:
+        job["out"]["modules/moon.js"] = ODD.replace("return ctx", "location = 'https://example.com/?x=1'; return ctx")
+        home.insert(2, {"id": "moon", "module": "moon", "w": 3, "h": 2, "bind": {}})
+    elif "moon" in text or "refused:" in text:
+        job["out"]["modules/moon.js"] = ODD
+        home[:] = [w for w in home if w["id"] != "zz"]
+        home.insert(2, {"id": "moon", "module": "moon", "w": 3, "h": 2, "bind": {}})
+    elif "blue" in text:
+        files["theme.json"] = re.sub(r'"light": "[^"]+"', '"light": "#3aa0ff"', files["theme.json"])
+    elif "swap" in text:
+        home[2], home[3] = home[3], home[2]
+    files["layout.json"] = json.dumps(layout, ensure_ascii=False)
+
+
+async def start(request):
+    job = JOBS[request.match_info["id"]]
+    job["status"] = "done"
+    work(job)
+    return web.json_response({})
+
+
+async def show(request):
+    job = JOBS[request.match_info["id"]]
+    files = [{"path": f"out/{k}", "size": len(v)} for k, v in job["out"].items()]
+    return web.json_response({"status": job["status"], "result": "Готово.", "files": files})
+
+
+async def fetch(request):
+    job, path = JOBS[request.match_info["id"]], request.match_info["path"]
+    side, name = path.split("/", 1)
+    return web.Response(text=job[side][name])
+
+
+async def health(request):
+    return web.json_response({"agent": "claude"})
+
+
+app = web.Application(middlewares=[token])
+app.add_routes(
+    [
+        web.get("/health", health),
+        web.post("/jobs", create),
+        web.put("/jobs/{id}/files/{path:.+}", upload),
+        web.get("/jobs/{id}/files/{path:.+}", fetch),
+        web.post("/jobs/{id}/start", start),
+        web.get("/jobs/{id}", show),
+    ]
+)
+web.run_app(app, host="127.0.0.1", port=7690)

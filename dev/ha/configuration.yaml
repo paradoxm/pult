@@ -1,0 +1,13 @@
+frontend:
+config:
+history:
+logbook:
+my:
+demo:
+homeassistant:
+  name: Test
+  language: ru
+  latitude: 56.8
+  longitude: 60.6
+  time_zone: Asia/Yekaterinburg
+  unit_system: metric

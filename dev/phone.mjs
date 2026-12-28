@@ -79,6 +79,11 @@ export default async (page, panel) => {
   await nap(800);
   const on = await panel.locator('nav .on').boundingBox();
   ok('the chosen page stays in sight', on.x >= 0 && on.x + on.width <= 360, on);
+  await panel.locator('.spark').tap();
+  await nap(400);
+  const chat = await panel.locator('section').boundingBox(), field = await panel.locator('form').boundingBox();
+  ok('the conversation takes the width and stays inside', chat.x === 0 && chat.width === 360 && chat.y >= 36 && chat.y + chat.height <= 780.5 && field.y + field.height <= 780.5, [chat, field]);
+  await panel.locator('section header button').last().tap();
   await panel.locator('nav button:not(.menu)').first().evaluate(node => node.click());
   await nap(800);
   ok('the first page brings the menu back', (await panel.locator('.menu').boundingBox()).x >= 0);

@@ -114,10 +114,9 @@ export default async (page, panel) => {
   await page.screenshot({path: '/tmp/p6.png'});
   await save({...layout, tabs: 'none'}); await wait();
   await panel.locator('.spark').click(); await wait(400);
-  ok('with no tabs the AI window has the buttons', !await panel.locator('nav').isVisible() && await panel.locator('.tools').getByText('Правка').isVisible());
+  ok('with no tabs the AI window has the buttons', !await panel.locator('nav').isVisible() && await panel.locator('.tools').getByRole('button', {name: 'Правка'}).isVisible() && await panel.locator('.tools button').count() < 3);
   await page.screenshot({path: '/tmp/p7.png'});
-  await panel.locator('.tools').getByText('Secret').click(); await wait();
-  ok('and the pages', await at('s1').isVisible());
+  ok('and no names of pages', !(await panel.locator('section').innerText()).includes('Secret'));
   await page.keyboard.press('Escape');
 
   const plan = {

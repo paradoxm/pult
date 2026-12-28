@@ -1,4 +1,4 @@
-:host { display: flex; flex-direction: column; height: 100vh; height: 100dvh; background: var(--bg); color: var(--fg); font: 500 16px/1.3 var(--font); }
+:host { position: relative; display: flex; flex-direction: column; height: 100vh; height: 100dvh; background: var(--bg); color: var(--fg); font: 500 16px/1.3 var(--font); }
 [hidden] { display: none !important; }
 button { font: inherit; color: inherit; background: none; border: 0; min-width: 44px; min-height: 44px; padding: 0 14px; cursor: pointer; }
 button:focus-visible, input:focus-visible { outline: 2px solid var(--ai); outline-offset: -2px; }
@@ -8,9 +8,9 @@ nav button { color: var(--dim); white-space: nowrap; border-bottom: 2px solid tr
 nav button.on { color: var(--fg); border-color: var(--fg); }
 nav .gap { flex: 1; }
 .menu { font-size: 24px; }
-main { flex: 1; overflow: auto; padding: 12px 20px; display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); grid-auto-rows: var(--row); gap: var(--gap); align-content: start; }
+main { flex: 1; overflow: auto; padding: 12px 20px 100px; display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); grid-auto-rows: var(--row); gap: var(--gap); align-content: start; }
 .widget { position: relative; grid-column: span var(--w); grid-row: span var(--h); min-width: 0; }
-iframe { width: 100%; height: 100%; border: 0; display: block; color-scheme: normal; }
+iframe { width: 100%; height: 100%; border: 0; display: block; color-scheme: dark; }
 .proposed::after { content: ''; position: absolute; inset: 0; pointer-events: none; border-bottom: 2px solid var(--ai); background: linear-gradient(transparent 40%, color-mix(in srgb, var(--ai) 16%, transparent)); }
 .tag { position: absolute; top: 0; right: 0; color: var(--ai); font-size: 14px; pointer-events: none; }
 .broken { height: 100%; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; overflow: hidden; border-left: 3px solid var(--alarm); padding-left: 12px; }
@@ -21,26 +21,33 @@ iframe { width: 100%; height: 100%; border: 0; display: block; color-scheme: nor
 .selected { z-index: 1; }
 .selected .cover { background: color-mix(in srgb, var(--bg) 78%, transparent); outline: 2px solid var(--ai); overflow: visible; }
 .selected .cover button { font-size: 22px; padding: 0; }
-footer { padding: 4px 20px max(12px, env(safe-area-inset-bottom)); }
-.talk { display: flex; align-items: center; gap: 12px; min-height: 60px; }
-.talk p { flex: 1; margin: 0; min-width: 0; max-height: 5.2em; overflow: auto; }
-.talk small { display: block; color: var(--dim); font-size: 14px; }
-.talk b { font-weight: 600; }
-.talk button { border-bottom: 1px solid var(--dim); }
-.talk .keep { background: var(--ai); color: var(--bg); border: 0; border-radius: 4px; padding: 0 22px; }
-.error p { color: var(--alarm); }
-.hint { color: var(--dim); margin: 8px 0; }
-form { display: flex; border-bottom: 2px solid var(--ai); box-shadow: 0 var(--glow) var(--glow) calc(-1 * var(--glow)) var(--ai); }
+.spark { position: absolute; right: 20px; bottom: max(20px, env(safe-area-inset-bottom)); z-index: 3; width: 60px; height: 60px; padding: 0; border-radius: 50%; background: var(--bg); border: 2px solid var(--ai); box-shadow: 0 0 var(--glow) var(--ai); display: grid; place-items: center; }
+.spark svg { width: 30px; height: 30px; fill: var(--ai); }
+.waiting::after { content: ''; position: absolute; top: 0; right: 0; width: 14px; height: 14px; border-radius: 50%; background: var(--fg); }
+section { position: absolute; right: 20px; bottom: 92px; z-index: 3; width: min(400px, calc(100% - 40px)); max-height: min(520px, calc(100% - 160px)); display: flex; flex-direction: column; background: color-mix(in srgb, var(--ai) 7%, var(--bg)); border: 1px solid color-mix(in srgb, var(--ai) 45%, var(--bg)); border-radius: 16px; overflow: hidden; }
+section header { display: flex; align-items: center; justify-content: space-between; padding: 4px 4px 0 18px; color: var(--ai); }
+.log { flex: 1; min-height: 0; overflow: auto; padding: 4px 18px 12px; display: flex; flex-direction: column; gap: 10px; }
+.log p { margin: 0; overflow-wrap: anywhere; white-space: pre-line; }
+.log .user { align-self: flex-end; max-width: 85%; padding: 8px 14px; border-radius: 14px 14px 2px; background: color-mix(in srgb, var(--ai) 22%, var(--bg)); }
+.log .event { color: var(--dim); font-size: 14px; text-align: center; }
+.log .error { color: var(--alarm); }
+.log .now { color: var(--dim); }
+.stop { align-self: flex-start; padding: 0; color: var(--ai); }
+.choice { display: flex; gap: 8px; padding: 0 18px 12px; }
+.choice button { flex: 1; border-radius: 8px; border: 1px solid var(--dim); }
+.choice .keep { background: var(--ai); color: var(--bg); border-color: var(--ai); font-weight: 600; }
+form { display: flex; border-top: 1px solid color-mix(in srgb, var(--ai) 45%, var(--bg)); padding: 4px 4px 4px 18px; }
 form button { color: var(--ai); }
-input { flex: 1; min-width: 0; min-height: 44px; font: inherit; color: inherit; background: none; border: 0; padding: 0; }
-input::placeholder { color: var(--ai); opacity: 1; }
+input { flex: 1; min-width: 0; min-height: 48px; font: inherit; color: inherit; background: none; border: 0; padding: 0; }
+input:focus-visible { outline: none; }
+form:focus-within { box-shadow: inset 0 2px var(--ai); }
+input::placeholder { color: var(--dim); opacity: 1; }
 .busy { animation: breathe 1.6s ease-in-out infinite; }
 @keyframes breathe { 50% { opacity: .45; } }
 @media (prefers-reduced-motion: reduce) { .busy { animation: none; } }
 @media (max-width: 700px) {
-  main { grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 12px; }
+  main { grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 12px 12px 100px; }
   .widget { grid-column: span var(--p); }
-  footer { padding-inline: 12px; }
-  .talk { flex-wrap: wrap; padding-bottom: 8px; }
-  .talk p { flex-basis: 100%; }
+  section { right: 0; left: 0; bottom: 0; width: 100%; max-height: 60%; border-radius: 16px 16px 0 0; border-width: 1px 0 0; padding-bottom: env(safe-area-inset-bottom); }
+  section:not([hidden]) + .spark { display: none; }
 }

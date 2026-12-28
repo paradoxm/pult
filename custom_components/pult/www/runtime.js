@@ -17,6 +17,23 @@ const pult = (() => {
     }),
   };
 
+  // The largest size at which the text of a node fits its width, from max down to min.
+  api.fit = (node, max, min = 16) => {
+    node.style.fontSize = `${max}px`;
+    // Dots at the end would be measured in place of the text they hide.
+    node.style.textOverflow = 'clip';
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    const text = range.getBoundingClientRect().width, room = node.clientWidth - 3;
+    if (text > room) node.style.fontSize = `${Math.max(min, Math.floor(max * room / text))}px`;
+    node.style.textOverflow = '';
+  };
+
+  api.image = (slot, index = 0) => new Promise(resolve => {
+    waiting.set(++asked, resolve);
+    send({type: 'image', slot, index, ask: asked});
+  });
+
   const draw = () => {
     if (!spec || !latest) return;
     const {lang} = latest;
@@ -42,7 +59,7 @@ const pult = (() => {
     if (source !== parent) return;
     if (data.type === 'state') { latest = data; draw(); }
     if (data.type === 'theme') document.getElementById('theme').textContent = data.css;
-    if (data.type === 'history') { waiting.get(data.ask)?.(data.points); waiting.delete(data.ask); }
+    if (data.type === 'answer') { waiting.get(data.ask)?.(data.value); waiting.delete(data.ask); }
   });
   addEventListener('resize', draw);
 
@@ -52,7 +69,10 @@ const pult = (() => {
       const style = document.createElement('style');
       style.textContent = definition.css || '';
       document.head.append(style);
-      send({type: 'ready', title: definition.title, slots: definition.slots || {}});
+      // Sizes are measured from the text, so the first drawing waits for the font.
+      const font = getComputedStyle(document.body).fontFamily;
+      const faces = ['', 'italic '].map(slant => document.fonts.load(`${slant}16px ${font}`, 'aя'));
+      Promise.allSettled(faces).then(() => send({type: 'ready'}));
     },
   };
 })();

@@ -105,6 +105,14 @@ def starting_layout(hass: HomeAssistant) -> dict[str, Any]:
         home.append(widget("media", 5, 2, {"player": player}))
     for area in [a for a in lit if a is not main][:6]:
         home.append(widget("room", 2, 2, {"light": pick(area.id, "light")}, title=area.name))
+    # The last ones, below the first screen: what is there differs most from home to home.
+    for module, slot, domain, w, h, most in (
+        ("alarm", "panel", "alarm_control_panel", 4, 3, 1),
+        ("camera", "cam", "camera", 4, 3, 2),
+        ("vacuum", "robot", "vacuum", 4, 2, 2),
+    ):
+        for item in [i for i in items if i["id"].startswith(f"{domain}.")][:most]:
+            home.append(widget(module, w, h, {slot: item["id"]}))
     pages = [{"id": "home", "title": "Дом" if russian else "Home", "widgets": home}]
 
     floors = sorted(fr.async_get(hass).async_list_floors(), key=lambda f: (f.level or 0, f.name))

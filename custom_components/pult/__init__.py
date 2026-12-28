@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+from collections import deque
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -37,7 +38,7 @@ class Pult:
         self.lock = asyncio.Lock()
         self.task: asyncio.Task[None] | None = None
         self.said = ""
-        self.error = ""
+        self.talk: deque[dict[str, str]] = deque(maxlen=60)
         self.listeners: set[Callable[[dict[str, Any]], None]] = set()
 
     def tell(self, event: dict[str, Any]) -> None:
@@ -67,11 +68,12 @@ class Pult:
             "token_missing": bool(found and not found[1]),
             "busy": self.task is not None,
             "said": self.said,
-            "error": self.error,
+            "talk": list(self.talk),
         }
 
     def ask(self, text: str, page: str | None) -> None:
-        self.error = self.said = ""
+        self.said = ""
+        self.talk.append({"who": "user", "text": text})
         self.task = self.entry.async_create_background_task(
             self.hass, self._change(text, page), "pult change"
         )
@@ -79,20 +81,21 @@ class Pult:
 
     async def _change(self, text: str, page: str | None) -> None:
         try:
-            await self._propose(text, page)
+            self.talk.append({"who": "ai", "text": await self._propose(text, page)})
         except (AgentError, InvalidDashboard) as err:
-            self.error = str(err)
+            self.talk.append({"who": "error", "text": str(err)})
         except asyncio.CancelledError:
-            self.error = ""
+            self.talk.append({"who": "event", "text": "stop"})
             raise
         except Exception:
             _LOGGER.exception("A change to the dashboard failed")
-            self.error = "Something went wrong; details are in the Home Assistant log"
+            wrong = "Something went wrong; details are in the Home Assistant log"
+            self.talk.append({"who": "error", "text": wrong})
         finally:
             self.task = None
             self.tell({"type": "changed"})
 
-    async def _propose(self, text: str, page: str | None) -> None:
+    async def _propose(self, text: str, page: str | None) -> str:
         run = self.hass.async_add_executor_job
         options = self.entry.options
         found = await self.connection()
@@ -152,8 +155,7 @@ class Pult:
         except InvalidDashboard as err:
             if not written:
                 # Nothing to change, or a question back: what it says is the answer.
-                self.said = said
-                return
+                return said
             # Its own files back, so that it mends them instead of starting over.
             try:
                 tried = await run(pack, merge(base, written))
@@ -163,8 +165,8 @@ class Pult:
             said, more = await agent.change(again, guide, {**tried, **written}, progress)
             written = {**written, **more}
             made = await run(accept, written)
-        self.said = said
         await run(self.files.propose, made, {"asked": asked, "said": said})
+        return said
 
 
 type PultEntry = ConfigEntry[Pult]
@@ -218,7 +220,10 @@ def _pult(hass: HomeAssistant) -> Pult:
 @websocket_api.async_response
 async def ws_get(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -> None:
     try:
-        connection.send_result(msg["id"], await _pult(hass).snapshot())
+        found = await _pult(hass).snapshot()
+        if not connection.user.is_admin:
+            found["talk"] = []
+        connection.send_result(msg["id"], found)
     except (InvalidDashboard, OSError, ValueError) as err:
         connection.send_error(msg["id"], "unreadable", str(err))
 
@@ -289,7 +294,7 @@ async def ws_decide(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -
 
     async with pult.lock:
         await hass.async_add_executor_job(decide)
-    pult.said = pult.error = ""
+    pult.talk.append({"who": "event", "text": msg["what"]})
     connection.send_result(msg["id"])
     pult.tell({"type": "changed"})
 

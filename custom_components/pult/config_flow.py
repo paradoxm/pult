@@ -29,7 +29,12 @@ from .const import (
     MODELS,
 )
 
-EXAMPLE_URL = "http://homeassistant.local:7682"
+LINKS = {
+    "example": "http://homeassistant.local:7682",
+    "install": "https://my.home-assistant.io/redirect/supervisor_add_addon_repository/"
+    "?repository_url=https%3A%2F%2Fgithub.com%2Fparadoxm%2Fha-addon-ai-agent",
+    "about": "https://github.com/paradoxm/ha-addon-ai-agent",
+}
 
 
 def _schema(current: dict[str, Any], by_hand: bool) -> vol.Schema:
@@ -70,18 +75,31 @@ async def _problem(hass: HomeAssistant, data: dict[str, Any]) -> str | None:
         data[CONF_MODEL],
     )
     try:
-        await agent.health()
+        health = await agent.health()
     except AgentError as err:
         return str(err)
-    return None
+    return None if health.get("logged_in", True) else f"{data[CONF_AGENT]} is not signed in"
+
+
+async def _addon_form(
+    flow: ConfigFlow | OptionsFlow, current: dict[str, Any]
+) -> ConfigFlowResult:
+    url, token = await addon.find(flow.hass) or ("", "")
+    data = {CONF_AGENT: DEFAULT_AGENT, CONF_MODEL: DEFAULT_MODEL, **current}
+    reason = await _problem(flow.hass, {**data, CONF_URL: url, CONF_TOKEN: token}) if token else ""
+    return flow.async_show_form(
+        step_id="addon_no_token" if not token else "addon_problem" if reason else "addon",
+        data_schema=_schema(current, by_hand=False),
+        description_placeholders={"reason": reason or ""},
+    )
 
 
 class PultConfigFlow(ConfigFlow, domain=DOMAIN):
     VERSION = 1
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        if found := await addon.find(self.hass):
-            return await self.async_step_addon(token=found[1])
+        if await addon.find(self.hass):
+            return await self.async_step_addon()
         errors, reason = {}, ""
         if user_input is not None:
             reason = await _problem(self.hass, user_input) or ""
@@ -92,20 +110,16 @@ class PultConfigFlow(ConfigFlow, domain=DOMAIN):
             step_id="user",
             data_schema=_schema(user_input or {}, by_hand=True),
             errors=errors,
-            description_placeholders={"reason": reason, "example": EXAMPLE_URL},
+            description_placeholders={"reason": reason, **LINKS},
         )
 
-    async def async_step_addon(
-        self, user_input: dict[str, Any] | None = None, token: str = ""
-    ) -> ConfigFlowResult:
-        """The add-on is on this home: nothing to type. A missing token can be set later."""
+    async def async_step_addon(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """The add-on is on this home: nothing to type. What is wrong with it can be mended later."""
         if user_input is not None:
             return self.async_create_entry(title="Pult", data={}, options=user_input)
-        return self.async_show_form(
-            step_id="addon",
-            data_schema=_schema({}, by_hand=False),
-            errors={} if token else {"base": "token_missing"},
-        )
+        return await _addon_form(self, {})
+
+    async_step_addon_problem = async_step_addon_no_token = async_step_addon
 
     @staticmethod
     @callback
@@ -115,6 +129,8 @@ class PultConfigFlow(ConfigFlow, domain=DOMAIN):
 
 class PultOptionsFlow(OptionsFlow):
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        if not self.config_entry.options.get(CONF_URL) and await addon.find(self.hass):
+            return await self.async_step_addon()
         errors, reason = {}, ""
         if user_input is not None:
             reason = await _problem(self.hass, user_input) or ""
@@ -122,8 +138,18 @@ class PultOptionsFlow(OptionsFlow):
                 return self.async_create_entry(data=user_input)
             errors["base"] = "agent"
         return self.async_show_form(
-            step_id="init",
+            step_id="typed" if self.config_entry.options.get(CONF_URL) else "init",
             data_schema=_schema(user_input or dict(self.config_entry.options), by_hand=True),
             errors=errors,
-            description_placeholders={"reason": reason, "example": EXAMPLE_URL},
+            description_placeholders={"reason": reason, **LINKS},
         )
+
+    async_step_typed = async_step_init
+
+    async def async_step_addon(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """The add-on is on this home: there is no address to show, only whether it answers."""
+        if user_input is not None:
+            return self.async_create_entry(data=user_input)
+        return await _addon_form(self, dict(self.config_entry.options))
+
+    async_step_addon_problem = async_step_addon_no_token = async_step_addon

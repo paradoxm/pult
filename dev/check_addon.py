@@ -26,11 +26,33 @@ async def main() -> None:
             made.hass, made.flow_id, made.handler, made.context = hass, "f", "pult", {}
             return made
 
+        health = patch.object(config_flow.Agent, "health", AsyncMock(return_value={"logged_in": True}))
+        patch.object(config_flow, "async_get_clientsession").start()
+        health.start()
         form = await flow().async_step_user()
         assert form["step_id"] == "addon" and not form["errors"]
         assert {str(key) for key in form["data_schema"].schema} == {"agent", "model"}
+        entry = Fake(options={"agent": "antigravity", "model": "sonnet"})
+        with patch.object(config_flow.PultOptionsFlow, "config_entry", entry):
+            settings = config_flow.PultOptionsFlow()
+            settings.hass, settings.flow_id, settings.handler = hass, "o", "e"
+            form = await settings.async_step_init()
+            assert form["step_id"] == "addon" and not form["errors"]
+            assert form["data_schema"]({}) == {"agent": "antigravity", "model": "sonnet"}
+            saved = await settings.async_step_addon({"agent": "claude", "model": "opus"})
+            assert saved["data"] == {"agent": "claude", "model": "opus"}
+            entry.options = {"url": "http://far:7682"}
+            assert (await settings.async_step_init())["step_id"] == "typed"
+        health.stop()
+        down = AsyncMock(side_effect=config_flow.AgentError("not signed in"))
+        with patch.object(config_flow.Agent, "health", down):
+            form = await flow().async_step_user()
+            assert form["step_id"] == "addon_problem"
+            assert form["description_placeholders"]["reason"] == "not signed in"
+        with patch.object(config_flow.Agent, "health", AsyncMock(return_value={"logged_in": False})):
+            assert (await flow().async_step_user())["step_id"] == "addon_problem"
         client.addons.addon_info.return_value.options = {}
-        assert (await flow().async_step_user())["errors"] == {"base": "token_missing"}
+        assert (await flow().async_step_user())["step_id"] == "addon_no_token"
 
         typed = Pult(hass, Fake(options={"url": "http://far:7682", "token": "t"}))
         assert await typed.connection() == ("http://far:7682", "t")

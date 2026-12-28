@@ -3,7 +3,7 @@ pult.module({
   slots: {value: {domain: ['sensor', 'climate', 'number', 'input_number']}},
   css: `
     button { width: 100%; height: 100%; display: block; text-align: left; position: relative; }
-    header { display: flex; justify-content: space-between; gap: 8px; font-size: 17px; }
+    header { position: absolute; inset: 0 0 auto; display: flex; justify-content: space-between; gap: 8px; font-size: 17px; }
     header b { font-style: italic; font-weight: 500; font-size: 22px; }
     header span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     svg { position: absolute; left: 0; bottom: 0; }

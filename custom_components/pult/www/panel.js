@@ -269,12 +269,15 @@ class PultPanel extends HTMLElement {
     const {pages} = this.view.layout;
     if (!pages.some(page => page.id === this.page)) this.page = pages[0].id;
     // A change on another page is shown at once: otherwise it looks as if nothing happened.
-    if (this.data.proposal && this.shown !== this.data.proposal.note.said) {
-      this.shown = this.data.proposal.note.said;
+    const said = this.data.proposal?.note.said;
+    // Only what arrives while somebody looks: after a reload the dot on the button is enough.
+    if (this.drawn && said && this.shown !== said) {
+      this.reveal = true;
       const touched = page => page.widgets.some(spec => this.isProposed(spec));
-      this.chatOpen = this.reveal = true;
       if (!touched(pages.find(page => page.id === this.page))) this.page = pages.find(touched)?.id ?? this.page;
     }
+    this.shown = said;
+    this.drawn = true;
     this.themeStyle.textContent = themeCss(this.view.theme).replace(':root', ':host');
     this.drawNav();
     this.drawGrid();

@@ -417,6 +417,7 @@ class Workspace:
             line
             for line in (talk if isinstance(talk, list) else [])
             if isinstance(line, dict) and all(isinstance(line.get(key), str) for key in ("who", "text"))
+            and isinstance(line.get("pictures", []), list)
         ]
 
     def save_talk(self, talk: list[dict[str, str]]) -> None:

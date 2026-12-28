@@ -13,22 +13,25 @@ const FONT = Promise.all(['normal', 'italic'].map(async style => {
 const WORDS = {
   en: {ai: 'AI agent', close: 'Close', hello: 'Tell me what to change: add a widget, move one, repaint, draw a new one.',
     events: {keep: 'Kept', revert: 'Put back', undo: 'Undone', stop: 'Stopped'}, ask: 'What should change?', keep: 'Keep', revert: 'Put back', undo: 'Undo', edit: 'Edit', done: 'Done',
-    proposed: 'proposed', broken: 'This module does not work', fix: 'Ask AI to fix it', stop: 'Stop', send: 'Send',
+    proposed: 'proposed', broken: 'This module does not work', fix: 'Ask AI to fix it', stop: 'Stop', send: 'Send', attach: 'Attach a picture', dropShot: 'Remove the picture', shots: count => (count > 1 ? `Pictures: ${count}` : 'Picture'), badShot: 'This file is not a picture that can be read', manyShots: 'Up to 3 pictures at once',
     thinking: 'Drawing…', noAi: 'Install the AI Agent add-on to change the dashboard by talking',
     noToken: 'AI Agent is found, but has no key. Set api_token in its configuration and restart the add-on',
     up: 'Up', down: 'Down', toLeft: 'Left', toRight: 'Right', left: 'Earlier', right: 'Later', narrower: 'Narrower', wider: 'Wider', lower: 'Lower', taller: 'Taller',
     remove: 'Remove', sure: 'Do it?', code: 'Code', menu: 'Menu', loading: 'Loading…', failed: 'Could not load the dashboard',
-    decide: 'Keep it?', tight: (name, over) => `“${name}” does not fit: ${over} px are cut off at the bottom`, stale: 'The dashboard was changed on another screen. Here is the new one, try again'},
+    decide: 'Keep it?', tight: (name, over) => `“${name}” does not fit: ${over} px are cut off at the bottom`, unsent: 'Not sent: no connection to Home Assistant', stale: 'The dashboard was changed on another screen. Here is the new one, try again'},
   ru: {ai: 'Агент ИИ', close: 'Закрыть', hello: 'Скажите, что изменить: добавить виджет, переставить, перекрасить, нарисовать новый.',
     events: {keep: 'Оставлено', revert: 'Возвращено как было', undo: 'Отменено', stop: 'Остановлено'}, ask: 'Что изменить?', keep: 'Оставить', revert: 'Вернуть', undo: 'Отменить', edit: 'Правка', done: 'Готово',
-    proposed: 'предложено', broken: 'Модуль не работает', fix: 'Попросить ИИ починить', stop: 'Стоп', send: 'Отправить',
+    proposed: 'предложено', broken: 'Модуль не работает', fix: 'Попросить ИИ починить', stop: 'Стоп', send: 'Отправить', attach: 'Прикрепить картинку', dropShot: 'Убрать картинку', shots: count => (count > 1 ? `Картинок: ${count}` : 'Картинка'), badShot: 'Этот файл не открывается как картинка', manyShots: 'За раз можно не больше трёх картинок',
     thinking: 'Рисую…', noAi: 'Чтобы менять дашборд словами, установите аддон AI Agent',
     noToken: 'AI Agent найден, но в нём нет ключа. Задайте api_token в его конфигурации и перезапустите аддон',
     up: 'Вверх', down: 'Вниз', toLeft: 'Влево', toRight: 'Вправо', left: 'Раньше', right: 'Позже', narrower: 'Уже', wider: 'Шире', lower: 'Ниже', taller: 'Выше',
     remove: 'Убрать', sure: 'Выполнить?', code: 'Код', menu: 'Меню', loading: 'Загрузка…', failed: 'Не удалось загрузить дашборд',
-    decide: 'Оставить?', tight: (name, over) => `«${name}» не помещается: снизу срезано ${over} px`, stale: 'Дашборд изменили на другом экране. Теперь показан свежий, повторите правку'},
+    decide: 'Оставить?', tight: (name, over) => `«${name}» не помещается: снизу срезано ${over} px`, unsent: 'Не отправлено: нет связи с Home Assistant', stale: 'Дашборд изменили на другом экране. Теперь показан свежий, повторите правку'},
 };
 
+const CLIP = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.500l-8.300 8.300a5 5 0 0 1-7.100-7.100l8.800-8.800a3.400 3.400 0 0 1 4.800 4.800l-8.700 8.700a1.700 1.700 0 0 1-2.400-2.400l7.900-7.900"/></svg>';
+// The most Claude looks at without shrinking it, and what fits three times in one message of Home Assistant.
+const SHOT = {side: 1568, chars: 1.15e6, count: 3};
 const SPARK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 3c.7 5 2.500 7.300 8 8-5.500.7-7.300 3-8 8-.7-5-2.500-7.300-8-8 5.500-.7 7.300-3 8-8zM19 15c.3 2 1 2.700 3 3-2 .3-2.700 1-3 3-.3-2-1-2.700-3-3 2-.3 2.700-1 3-3z"/></svg>';
 
 // A door must not open because a widget has a bug: these ask the person each time.
@@ -85,6 +88,30 @@ button:focus-visible{outline:2px solid var(--ai);outline-offset:-2px}svg{display
 
 // It keeps its place in a list: a module names an entity by its number there.
 const missing = id => ({id, name: id, state: 'unavailable', num: null, on: false, ok: false, unit: '', attr: {}, picture: false, changed: null});
+
+// What is typed and not sent lives as long as the tab, whatever page is opened in between.
+const store = (key, value) => {
+  sessionStorage.removeItem(`pult-${key}`);
+  try { sessionStorage.setItem(`pult-${key}`, JSON.stringify(value)); } catch { /* No room for the pictures. */ }
+};
+const stored = key => { try { return JSON.parse(sessionStorage.getItem(`pult-${key}`)); } catch { return null; } };
+
+/** A picture as a JPEG data URL, small enough to send. */
+const shrink = async file => {
+  const picture = await createImageBitmap(file);
+  const canvas = document.createElement('canvas'), pen = canvas.getContext('2d');
+  for (let side = SHOT.side, quality = .9; ; side *= .8, quality = .8) {
+    const scale = Math.min(1, side / Math.max(picture.width, picture.height));
+    canvas.width = Math.max(1, Math.round(picture.width * scale));
+    canvas.height = Math.max(1, Math.round(picture.height * scale));
+    pen.fillStyle = '#fff';
+    pen.fillRect(0, 0, canvas.width, canvas.height);
+    pen.imageSmoothingQuality = 'high';
+    pen.drawImage(picture, 0, 0, canvas.width, canvas.height);
+    const url = canvas.toDataURL('image/jpeg', quality);
+    if (url.length <= SHOT.chars) return url;
+  }
+};
 
 /** The picture under a widget or a page: Home Assistant's own player for a camera, which a module cannot have. */
 class Behind {
@@ -193,6 +220,7 @@ class Widget {
   async receive(data) {
     if (data.type === 'ready') { this.ready = true; this.push(true); }
     if (data.type === 'error') this.fail(data.message);
+    if (data.type === 'click') this.panel.leaveChat();
     if (data.type === 'over') {
       this.over = +data.px || 0;
       if (this.panel.data?.proposal) this.panel.drawChat();
@@ -340,6 +368,20 @@ class PultPanel extends HTMLElement {
       if (event.key === 'Escape' && (event.target === document.body || event.composedPath().includes(this))) this.close();
     };
     addEventListener('keydown', this.keys);
+    // A selection that starts in the conversation may end outside it, and that is no click beside it.
+    const inside = event => [this.chat, this.spark].some(node => event.composedPath().includes(node));
+    this.pressed = event => { this.fromChat = inside(event); };
+    this.clicked = event => {
+      if (!this.fromChat && !inside(event)) this.leaveChat();
+      this.fromChat = false;
+    };
+    addEventListener('pointerdown', this.pressed, true);
+    addEventListener('click', this.clicked, true);
+    this.pasted = event => {
+      const files = [...event.clipboardData?.files || []].filter(file => file.type.startsWith('image/'));
+      if (this.chatOpen && !this.form.hidden && files.length) { event.preventDefault(); this.attach(files); }
+    };
+    addEventListener('paste', this.pasted);
     PHONE.addEventListener('change', this.resized);
     this.clock = setInterval(() => this.watch(), 1000);
     if (this._hass && !this.unsubscribe) this.subscribe();
@@ -354,6 +396,9 @@ class PultPanel extends HTMLElement {
   disconnectedCallback() {
     removeEventListener('message', this.listener);
     removeEventListener('keydown', this.keys);
+    removeEventListener('pointerdown', this.pressed, true);
+    removeEventListener('click', this.clicked, true);
+    removeEventListener('paste', this.pasted);
     PHONE.removeEventListener('change', this.resized);
     clearInterval(this.clock);
     this._hass?.connection.removeEventListener('ready', this.again);
@@ -661,23 +706,63 @@ class PultPanel extends HTMLElement {
     this.choice = el('div', {className: 'choice'},
       el('button', {className: 'keep', textContent: w.keep, onclick: () => this.decide('keep')}),
       el('button', {textContent: w.revert, onclick: () => this.decide('revert')}));
-    this.input = el('input', {placeholder: w.ask, ariaLabel: w.ask, maxLength: 4000, enterKeyHint: 'send'});
+    this.input = el('input', {placeholder: w.ask, ariaLabel: w.ask, maxLength: 4000, enterKeyHint: 'send', oninput: () => store('text', this.input.value)});
     this.go = el('button', {textContent: '➤', ariaLabel: w.send});
-    this.form = el('form', {onsubmit: event => {
+    this.input.value = stored('text') || '';
+    this.pictures = stored('pictures') || [];
+    this.file = el('input', {type: 'file', accept: 'image/*', multiple: true, hidden: true,
+      onchange: () => { this.attach([...this.file.files]); this.file.value = ''; }});
+    this.clip = el('button', {type: 'button', className: 'clip', innerHTML: CLIP, ariaLabel: w.attach, title: w.attach, onclick: () => this.file.click()});
+    this.shots = el('div', {className: 'shots', hidden: true});
+    this.form = el('form', {onsubmit: async event => {
       event.preventDefault();
-      const text = this.input.value.trim();
-      if (!text || this.data.busy) return;
+      const text = this.input.value.trim(), {pictures} = this;
+      if ((!text && !pictures.length) || this.data.busy || this.shrinking) return;
       this.input.value = '';
-      this.ask(text);
-    }}, this.input, this.go);
+      this.pictures = [];
+      this.drawShots();
+      if (await this.ask(text, pictures) !== undefined) return;
+      this.input.value = [text, this.input.value].filter(Boolean).join(' ');
+      this.pictures = [...pictures, ...this.pictures].slice(0, SHOT.count);
+      this.drawShots();
+    }}, this.clip, this.file, this.input, this.go);
+    this.drawShots();
     this.tools = el('div', {className: 'tools'});
     this.chat = el('section', {role: 'dialog', ariaLabel: w.ai, hidden: true, onkeydown: event => {
       if (event.key === 'Escape') { event.stopPropagation(); this.openChat(false); this.spark.focus(); }
     }}, el('header', {}, el('b', {textContent: w.ai}),
       el('button', {textContent: '✕', ariaLabel: w.close, onclick: () => { this.openChat(false); this.spark.focus(); }})),
-    this.tools, this.log, this.choice, this.form);
+    this.tools, this.log, this.choice, this.shots, this.form);
     return [this.chat, this.spark];
   }
+
+  async attach(files) {
+    this.failure = '';
+    this.shrinking = (this.shrinking || 0) + 1;
+    this.drawChat();
+    for (const file of files) {
+      try {
+        const picture = await shrink(file);
+        if (this.pictures.length < SHOT.count) this.pictures.push(picture);
+        else this.failure = this.w.manyShots;
+      } catch { this.failure = this.w.badShot; }
+    }
+    this.shrinking--;
+    this.drawShots();
+    this.drawChat();
+    this.input.focus();
+  }
+
+  drawShots() {
+    store('text', this.input.value);
+    store('pictures', this.pictures);
+    this.shots.hidden = !this.pictures.length;
+    this.shots.replaceChildren(...this.pictures.map(src => el('button', {type: 'button', ariaLabel: this.w.dropShot, title: this.w.dropShot,
+      onclick: () => { this.pictures = this.pictures.filter(it => it !== src); this.drawShots(); this.input.focus(); }},
+    el('img', {src, alt: ''}), el('span', {textContent: '✕'}))));
+  }
+
+  leaveChat() { if (this.chatOpen) this.openChat(false); }
 
   openChat(open) {
     this.chatOpen = open;
@@ -704,7 +789,8 @@ class PultPanel extends HTMLElement {
     // After a restart the conversation is gone, and the proposal still remembers its own part.
     const talk = data.talk.length || !note ? data.talk
       : [...note.asked.map(text => ({who: 'user', text})), {who: 'ai', text: note.said}];
-    const lines = talk.map(({who, text}) => line(who, who === 'event' ? w.events[text] : text));
+    const lines = talk.map(({who, text, pictures}) => line(who, who === 'event' ? w.events[text]
+      : [pictures?.length && `▣ ${w.shots(pictures.length)}`, text].filter(Boolean).join('\n')));
     if (!data.ai) lines.push(line('ai', data.token_missing ? w.noToken : w.noAi));
     else if (!lines.length) lines.push(line('ai', w.hello));
     if (data.busy) {
@@ -722,7 +808,8 @@ class PultPanel extends HTMLElement {
     this.log.scrollTop = this.log.scrollHeight;
     this.choice.hidden = !waiting;
     this.form.hidden = !data.ai;
-    this.go.disabled = !!data.busy;
+    this.shots.hidden = !data.ai || !this.pictures.length;
+    this.go.disabled = !!(data.busy || this.shrinking);
   }
 
   async send(message) {
@@ -730,12 +817,13 @@ class PultPanel extends HTMLElement {
     try {
       return await this.hass.callWS(message);
     } catch (error) {
-      this.failure = error.code === 'stale' ? this.w.stale : error.message;
+      this.failure = error?.code === 'stale' ? this.w.stale : error?.message || error?.error?.message || this.w.unsent;
       this.openChat(true);
     }
   }
 
-  ask(text) { this.openChat(true); return this.send({type: 'pult/ask', text, page: this.page,
+  ask(text, pictures = []) { this.openChat(true); return this.send({type: 'pult/ask', text, page: this.page,
+    pictures: pictures.map(src => src.slice(src.indexOf(',') + 1)),
     screen: {width: this.stage.clientWidth, height: this.stage.clientHeight, window: this.window}}); }
   decide(what) { return this.send({type: 'pult/decide', what}); }
   async save() {

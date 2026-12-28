@@ -1,6 +1,7 @@
 """What the server promises to several screens: uv run --with aiohttp python dev/check_server.py, on a fresh dev/run.sh."""
 
 import asyncio
+import base64
 import copy
 import json
 import sys
@@ -106,6 +107,21 @@ async def main():
         ok("the AI knows what was said", "User: which lamp?\nYou: Готово." in told and "refused the change" in told and "User: tell me" not in told, told[:600])
         ok("what is on the screen", "1280×700 px" in told and "style.md:" in told)
         ok("and what an entity can do", "supported_color_modes" in told and "access_token" not in told and "entity_picture" not in told)
+        if (await screen("pult/get"))["proposal"]:
+            await screen("pult/decide", what="revert")
+
+        jpeg = base64.b64encode(b"\xff\xd8\xff picture").decode()
+        for bad in ("bm8=", "?", jpeg * 200_000):
+            answer = await screen("pult/ask", text="look", pictures=[bad])
+            ok("what is not a small JPEG is refused", answer.get("code") == "invalid_format", str(answer)[:200])
+        answer = await screen("pult/ask", text=" ")
+        ok("an empty request is refused", answer.get("code") == "empty", answer)
+        await screen("pult/ask", text="", pictures=[jpeg])
+        data = await settled()
+        name = data["talk"][-2]["pictures"][0]
+        await screen("pult/ask", text="tell me and look")
+        told = (await settled())["talk"][-1]["text"]
+        ok("a later request still has the picture", told.count(name) == 1, told[:300])
         if (await screen("pult/get"))["proposal"]:
             await screen("pult/decide", what="revert")
 

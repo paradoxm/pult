@@ -93,6 +93,7 @@ const pult = (() => {
     if (data.type === 'answer') { waiting.get(data.ask)?.(data.value); waiting.delete(data.ask); }
   });
   addEventListener('resize', draw);
+  addEventListener('click', () => send({type: 'click'}), true);
   // Keys pressed in a frame never reach the panel by themselves.
   addEventListener('keydown', event => { if (event.key === 'Escape') send({type: 'close'}); });
 

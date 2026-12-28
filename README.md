@@ -34,9 +34,8 @@ Home Assistant and lives in **Settings → Marketplace**, no longer in the sideb
 
    [![Open Pult in the Marketplace of your Home Assistant.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=paradoxm&repository=pult&category=integration)
 
-   Or by hand: **Settings → Marketplace → Add from link**, paste `https://github.com/paradoxm/pult`
-   and choose the type **Integration**.
-2. On the page of Pult press **Install**.
+   Or by hand: **Settings → Marketplace → Add from link**, paste `https://github.com/paradoxm/pult`.
+2. Adding it only puts it on the list. Open the page of Pult there and press **Install**.
 3. **Settings → Devices & services → Add integration → Pult.** Leave the address empty to start
    without AI. Pult then appears in the sidebar.
 

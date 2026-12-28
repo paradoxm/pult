@@ -16,6 +16,12 @@ MAX_ROWS = 12
 MAX_MODULE_BYTES = 64 * 1024
 MAX_WIDGETS = 200
 KEEP_VERSIONS = 50
+TABS = ("top", "bottom", "left", "none")
+ANCHORS = (
+    *("top-left", "top", "top-right"),
+    *("left", "center", "right"),
+    *("bottom-left", "bottom", "bottom-right"),
+)
 
 NAME = re.compile(r"[a-z][a-z0-9_-]{0,39}")
 ENTITY = re.compile(r"[a-z0-9_]+\.[a-z0-9_]+")
@@ -39,51 +45,150 @@ def _int(value: Any, low: int, high: int) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and low <= value <= high
 
 
-def check_layout(layout: Any, modules: set[str], entities: set[str] | None = None) -> None:
+def _check_id(value: Any, taken: set[str], what: str) -> None:
+    _need(isinstance(value, str) and NAME.fullmatch(value), f"bad {what} id {value!r}")
+    _need(value not in taken, f"{what} id {value!r} is used twice")
+    taken.add(value)
+
+
+def _check_entity(value: Any, entities: set[str] | None, where: str) -> None:
+    _need(isinstance(value, str) and ENTITY.fullmatch(value), f"{where}: {value!r} is not an entity id")
+    _need(entities is None or value in entities, f"{where}: there is no entity {value!r}")
+
+
+def _check_show(show: Any, entities: set[str] | None, where: str) -> None:
+    """The condition under which a widget is seen or a window opens itself."""
+    _need(isinstance(show, dict), f"{where}: `show` must be an object")
+    _check_entity(show.get("entity"), entities, f"{where}, `show`")
+    _need(
+        show["entity"].startswith("event.") or {"state", "above", "below"} & set(show),
+        f"{where}: `show` needs `state`, `above` or `below`",
+    )
+    _need(_int(show.get("stay", 0), 0, 3600), f"{where}: `show.stay` must be 0–3600 seconds")
+    states = show.get("state", [])
+    _need(
+        isinstance(states, str) or (isinstance(states, list) and all(isinstance(i, str) for i in states)),
+        f"{where}: `show.state` must be text or a list of texts",
+    )
+    for key in ("above", "below"):
+        number = show.get(key, 0)
+        _need(
+            isinstance(number, int | float) and not isinstance(number, bool),
+            f"{where}: `show.{key}` must be a number",
+        )
+
+
+def _check_place(place: Any, where: str) -> None:
+    _need(isinstance(place, dict), f"{where}: `place` must be an object")
+    kinds = {"x", "on", "pin"} & set(place)
+    _need(len(kinds) == 1, f"{where}: `place` needs exactly one of `x` and `y`, `on`, or `pin`")
+    if "x" in kinds:
+        _need(_int(place["x"], 1, COLUMNS), f"{where}: `place.x` must be 1–{COLUMNS}")
+        _need(_int(place.get("y"), 1, 100), f"{where}: `place.y` must be 1–100")
+        return
+    anchor = place["pin"] if "pin" in kinds else place.get("at")
+    _need(anchor in ANCHORS, f"{where}: {anchor!r} is not one of {', '.join(ANCHORS)}")
+    size = place.get("size")
+    _need(
+        isinstance(size, list) and len(size) == 2 and all(_int(i, 24, 2000) for i in size),
+        f"{where}: `place.size` must be [width, height] in pixels, 24–2000",
+    )
+
+
+def _check_widgets(
+    widgets: Any,
+    taken: set[str],
+    modules: set[str],
+    entities: set[str] | None,
+    where: str,
+    columns: int = COLUMNS,
+) -> None:
+    _need(isinstance(widgets, list), f"{where} needs a list `widgets`")
+    hosts, riders = set(), []
+    for widget in widgets:
+        _need(isinstance(widget, dict), f"a widget in {where} is not an object")
+        wid = widget.get("id")
+        _check_id(wid, taken, "widget")
+        name = f"widget {wid!r}"
+        module = widget.get("module")
+        _need(
+            isinstance(module, str) and module in modules,
+            f"{name} uses module {module!r}, which does not exist",
+        )
+        place = widget.get("place")
+        if place is not None:
+            _check_place(place, name)
+        if place and "on" in place:
+            riders.append((name, place["on"]))
+        else:
+            hosts.add(wid)
+        if not place or "x" in place:
+            _need(_int(widget.get("w"), 1, columns), f"{name}: `w` must be 1–{columns}")
+            _need(_int(widget.get("h"), 1, MAX_ROWS), f"{name}: `h` must be 1–{MAX_ROWS}")
+            _need(
+                not place or place["x"] + widget["w"] - 1 <= columns,
+                f"{name}: `place.x` and `w` reach over column {columns}",
+            )
+        _need(isinstance(widget.get("options", {}), dict), f"{name}: `options` must be an object")
+        if "show" in widget:
+            _check_show(widget["show"], entities, name)
+        bind = widget.get("bind", {})
+        _need(isinstance(bind, dict), f"{name}: `bind` must be an object")
+        for slot, bound in bind.items():
+            for entity in bound if isinstance(bound, list) else [bound]:
+                _check_entity(entity, entities, f"{name}, slot {slot!r}")
+    for name, host in riders:
+        _need(
+            isinstance(host, str) and host in hosts,
+            f"{name} sits on {host!r}, which is not a widget of {where} that stands by itself",
+        )
+
+
+def check_layout(
+    layout: Any, modules: set[str], entities: set[str] | None = None, own_button: bool = False
+) -> None:
     """Refuse a layout the panel could not draw. `entities` is None when they may be missing."""
     _need(isinstance(layout, dict), "layout.json must be an object")
-    pages = layout.get("pages")
+    pages, windows = layout.get("pages"), layout.get("windows", [])
     _need(isinstance(pages, list) and pages, "layout.json needs a non-empty list `pages`")
-    page_ids: set[str] = set()
-    widget_ids: set[str] = set()
-    for page in pages:
-        _need(isinstance(page, dict), "every page must be an object")
-        pid = page.get("id")
-        _need(isinstance(pid, str) and NAME.fullmatch(pid), f"bad page id {pid!r}")
-        _need(pid not in page_ids, f"page id {pid!r} is used twice")
-        page_ids.add(pid)
-        _need(isinstance(page.get("title"), str), f"page {pid!r} needs a `title`")
-        _need(isinstance(page.get("widgets"), list), f"page {pid!r} needs a list `widgets`")
-        for widget in page["widgets"]:
-            _need(isinstance(widget, dict), f"a widget on page {pid!r} is not an object")
-            wid = widget.get("id")
-            _need(isinstance(wid, str) and NAME.fullmatch(wid), f"bad widget id {wid!r}")
-            _need(wid not in widget_ids, f"widget id {wid!r} is used twice")
-            widget_ids.add(wid)
-            module = widget.get("module")
+    _need(
+        not all(isinstance(page, dict) and page.get("hidden") for page in pages),
+        "at least one page must not be `hidden`",
+    )
+    _need(isinstance(windows, list), "`windows` must be a list")
+    _need(layout.get("tabs", "top") in TABS, f"`tabs` must be one of {', '.join(TABS)}")
+    _need(layout.get("ai", "right") in ("left", "right"), "`ai` must be left or right")
+    places: set[str] = set()
+    widgets: set[str] = set()
+    for what, items in (("page", pages), ("window", windows)):
+        for item in items:
+            _need(isinstance(item, dict), f"every {what} must be an object")
+            _check_id(item.get("id"), places, what)
+            where = f"{what} {item['id']!r}"
+            _need(isinstance(item.get("title"), str), f"{where} needs a `title`")
+            _need(isinstance(item.get("hidden", False), bool), f"{where}: `hidden` must be true or false")
+            if what == "window":
+                _need(_int(item.get("w", 6), 1, COLUMNS), f"{where}: `w` must be 1–{COLUMNS}")
+                if "show" in item:
+                    _check_show(item["show"], entities, where)
+            columns = item.get("w", 6) if what == "window" else COLUMNS
+            _check_widgets(item.get("widgets"), widgets, modules, entities, where, columns)
             _need(
-                isinstance(module, str) and module in modules,
-                f"widget {wid!r} uses module {module!r}, which does not exist",
+                what == "page" or not any("pin" in (i.get("place") or {}) for i in item["widgets"]),
+                f"{where}: a widget in a window cannot have `place.pin`",
             )
-            _need(_int(widget.get("w"), 1, COLUMNS), f"widget {wid!r}: `w` must be 1–{COLUMNS}")
-            _need(_int(widget.get("h"), 1, MAX_ROWS), f"widget {wid!r}: `h` must be 1–{MAX_ROWS}")
+    pinned = layout.get("pinned", [])
+    _check_widgets(pinned, widgets, modules, entities, "`pinned`")
+    for widget in pinned:
+        _need("pin" in (widget.get("place") or {}), f"widget {widget['id']!r} in `pinned` needs `place.pin`")
+    for holder in (*pages, *windows, {"widgets": pinned}):
+        for widget in holder["widgets"]:
+            target = widget.get("options", {}).get("open")
             _need(
-                isinstance(widget.get("options", {}), dict),
-                f"widget {wid!r}: `options` must be an object",
+                own_button or widget["module"] != "button" or (isinstance(target, str) and target in places),
+                f"widget {widget['id']!r}: `options.open` must be the id of a page or a window",
             )
-            bind = widget.get("bind", {})
-            _need(isinstance(bind, dict), f"widget {wid!r}: `bind` must be an object")
-            for slot, bound in bind.items():
-                for entity in bound if isinstance(bound, list) else [bound]:
-                    _need(
-                        isinstance(entity, str) and ENTITY.fullmatch(entity),
-                        f"widget {wid!r}, slot {slot!r}: {entity!r} is not an entity id",
-                    )
-                    _need(
-                        entities is None or entity in entities,
-                        f"widget {wid!r}, slot {slot!r}: there is no entity {entity!r}",
-                    )
-    _need(len(widget_ids) <= MAX_WIDGETS, f"more than {MAX_WIDGETS} widgets")
+    _need(len(widgets) <= MAX_WIDGETS, f"more than {MAX_WIDGETS} widgets")
 
 
 def check_theme(theme: Any) -> None:
@@ -175,7 +280,7 @@ class Workspace:
             check_module(name, source)
         check_theme(dashboard["theme"])
         names = set(dashboard["modules"]) | {p.stem for p in BUILTIN.glob("*.js")}
-        check_layout(dashboard["layout"], names, entities)
+        check_layout(dashboard["layout"], names, entities, "button" in dashboard["modules"])
 
     def propose(self, dashboard: dict[str, Any], note: dict[str, Any]) -> None:
         _write(self.proposal, dashboard)

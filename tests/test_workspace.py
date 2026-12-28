@@ -119,3 +119,72 @@ def test_every_builtin_module_is_accepted():
     for name, source in Workspace.builtin().items():
         workspace.check_module(name, source)
     workspace.check_theme(json.loads((workspace.BUILTIN / "theme.json").read_text()))
+
+
+def test_widgets_can_stand_anywhere_and_windows_open(files):
+    base = {"module": "clock", "bind": {}}
+    corner = {"on": "a", "at": "top-right", "size": [64, 64]}
+    made = layout(place={"x": 3, "y": 2}, show={"entity": "event.bell", "stay": 20})
+    made["pages"][0]["widgets"].append({**base, "id": "b", "place": corner})
+    made["pages"].append({"id": "more", "title": "More", "hidden": True, "widgets": []})
+    made["windows"] = [
+        {
+            "id": "bell",
+            "title": "Door",
+            "w": 8,
+            "show": {"entity": "sensor.noise", "above": 40.5},
+            "widgets": [{**base, "id": "c", "w": 8, "h": 5}],
+        }
+    ]
+    made["pinned"] = [{**base, "id": "d", "place": {"pin": "bottom", "size": [200, 60]}}]
+    files.save({**files.load(), "layout": {**made, "tabs": "left", "ai": "left"}})
+
+
+@pytest.mark.parametrize(
+    ("change", "why"),
+    [
+        ({"place": {"x": 13, "y": 1}}, "place.x"),
+        ({"place": {"x": 1}}, "place.y"),
+        ({"place": {"x": 12, "y": 1}}, "reach over"),
+        ({"place": {"x": 1, "y": 1, "pin": "top"}}, "exactly one"),
+        ({"place": {"pin": "middle", "size": [50, 50]}}, "middle"),
+        ({"place": {"pin": "top"}}, "place.size"),
+        ({"place": {"on": "a", "at": "top", "size": [50, 50]}}, "stands by itself"),
+        ({"place": {"on": "gone", "at": "top", "size": [50, 50]}}, "gone"),
+        ({"show": {"entity": "light.a"}}, "above"),
+        ({"show": {"entity": "light.a", "state": 1}}, "text"),
+        ({"show": {"entity": "light.a", "above": "1"}}, "number"),
+        ({"show": {"entity": "light.a", "state": "on", "stay": -1}}, "stay"),
+        ({"show": {"entity": "nope", "state": "on"}}, "entity id"),
+    ],
+)
+def test_a_place_or_condition_that_means_nothing_is_refused(files, change, why):
+    with pytest.raises(Invalid, match=why):
+        files.check({**files.load(), "layout": layout(**change)})
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"tabs": "middle"},
+        {"ai": "top"},
+        {"windows": {}},
+        {"pages": [{"id": "home", "title": "X", "hidden": True, "widgets": []}]},
+        {"windows": [{"id": "x", "title": "X", "widgets": [{"id": "z", "module": "clock", "place": {"pin": "top", "size": [60, 60]}}]}]},
+        {"windows": [{"id": "home", "title": "X", "widgets": []}]},
+        {"windows": [{"id": "x", "title": "X", "w": 0, "widgets": []}]},
+        {"windows": [{"id": "x", "title": "X", "w": 4, "widgets": [{"id": "z", "module": "clock", "w": 5, "h": 1}]}]},
+        {"pinned": [{"id": "z", "module": "clock", "w": 1, "h": 1}]},
+        {"pinned": [{"id": "z", "module": "button", "place": {"pin": "top", "size": [60, 60]}, "options": {"open": "gone"}}]},
+    ],
+)
+def test_a_frame_of_the_dashboard_that_means_nothing_is_refused(files, change):
+    with pytest.raises(Invalid):
+        files.check({**files.load(), "layout": {**layout(), **change}})
+
+
+def test_a_module_of_ones_own_called_button_may_have_any_options(files):
+    own = {"button": "pult.module({slots: {}});"}
+    files.check({**files.load(), "layout": layout(module="button"), "modules": own})
+    with pytest.raises(Invalid, match=r"options\.open"):
+        files.check({**files.load(), "layout": layout(module="button")})

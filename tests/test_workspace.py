@@ -245,6 +245,41 @@ def test_the_conversation_outlives_a_restart(files):
     assert files.load_talk() == []
 
 
+@pytest.mark.parametrize(
+    ("change", "why"),
+    [
+        ({"screen": "tv"}, "phone or wide"),
+        ({"behind": {}}, "camera"),
+        ({"behind": {"camera": "light.a"}}, "a camera"),
+        ({"behind": {"camera": "camera.a", "image": "/local/a.png"}}, "camera"),
+        ({"behind": {"image": "https://x/a.png"}}, "/local/"),
+        ({"behind": {"image": "/local/../secrets.png"}}, "/local/"),
+        ({"behind": {"image": "/local/a.html"}}, "/local/"),
+        ({"behind": {"camera": "camera.a", "fit": "wide"}}, "fit"),
+        ({"place": {"pin": "top", "size": [50, 50], "offset": [1]}}, "offset"),
+        ({"place": {"pin": "top", "spot": [5, 5], "size": [50, 50]}}, "spot"),
+        ({"place": {"on": "a", "spot": [5, 101], "size": [50, 50]}}, "percent"),
+    ],
+)
+def test_a_picture_or_screen_that_means_nothing_is_refused(files, change, why):
+    with pytest.raises(Invalid, match=why):
+        files.check({**files.load(), "layout": layout(**change)})
+
+
+def test_pictures_screens_and_offsets(files):
+    made = layout(behind={"image": "/local/план дома.svg", "fit": "contain"}, screen="wide")
+    made["pages"][0]["behind"] = {"camera": "camera.a"}
+    made["pages"].append({"id": "small", "title": "Phone", "screen": "phone", "widgets": []})
+    files.check({**files.load(), "layout": made})
+    workspace.check_fields(made)
+    made["pages"].pop(0)
+    made["pages"].append({"id": "wall", "title": "Wall", "screen": "wide", "widgets": []})
+    files.check({**files.load(), "layout": made})
+    made["pages"][-1]["hidden"] = True
+    with pytest.raises(Invalid, match="every screen"):
+        files.check({**files.load(), "layout": made})
+
+
 def test_an_odd_field_from_before_does_not_stop_the_ai(files):
     old = layout(title="Hall")
     workspace.check_fields(layout(title="Hall", w=3), old)

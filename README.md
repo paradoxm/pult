@@ -14,14 +14,17 @@ lights blue"*. The change appears on the screen, marked as proposed, with two bu
 
 - **A dashboard on the first start.** Pult reads your floors, areas and devices from Home Assistant
   and makes a page for the home and one for each floor.
-- **Ten widgets to begin with**: light, room, climate, graph, reading, switch, music, clock with
-  weather, alerts for open windows, leaks, smoke and low batteries, and a button that opens a page or a
-  window. The AI draws the rest.
+- **Eleven widgets to begin with**: light, room, climate, graph, reading, switch, music, clock with
+  weather, alerts for open windows, leaks, smoke and low batteries, a picture or live camera, and a button
+  that opens a page or a window. The AI draws the rest.
 - **Anything anywhere.** A widget can flow with the others, stand in a cell you name, sit on top of
   another widget, or stay at the edge of the screen on every page. *"Put a button over the camera that
   opens a window with the porch light."*
 - **Windows** that open from a button, or by themselves: *"show the camera when the doorbell rings"*.
 - **Widgets that come and go**: *"show the pump only while it draws more than 2 kW"*.
+- **Live cameras and plans** under your widgets: *"put the yard camera behind the lights"*, *"use plan.svg as the
+  background and set the lamps on it"* (put the picture into `config/www`).
+- **Another view for the phone**: *"on the phone show only the lights and the alarm"*.
 - **Tabs** at the top, at the bottom, on the left, or none.
 - **Everything on the page is a module**: one small JavaScript file that you or the AI can change.
 - **Undo.** The last 50 versions are kept.

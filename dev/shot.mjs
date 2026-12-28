@@ -21,7 +21,11 @@ try {
   await panel.locator('.widget').first().waitFor({timeout: 15000});
   await page.waitForTimeout(2000);
   // Its messages lie over the lower edge and take the touches.
-  await page.evaluate(() => document.querySelector('home-assistant').shadowRoot.querySelector('notification-manager')?.remove());
+  await page.evaluate(() => {
+    const style = document.createElement('style');
+    style.textContent = 'notification-manager { display: none; }';
+    document.querySelector('home-assistant').shadowRoot.append(style);
+  });
   if (script) await (await import(pathToFileURL(resolve(script)))).default(page, panel);
 } catch (error) { console.log('failed:', String(error).slice(0, 500)); }
 await page.screenshot({path: out});

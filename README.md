@@ -14,8 +14,8 @@ lights blue"*. The change appears on the screen, marked as proposed, with two bu
 
 - **A dashboard on the first start.** Pult reads your floors, areas and devices from Home Assistant
   and makes a page for the home and one for each floor.
-- **Nine widgets to begin with**: light, room, climate, graph, reading, switch, music, clock with
-  weather, and alerts for open windows, leaks, smoke and low batteries.
+- **Twelve widgets to begin with**: light, room, climate, graph, reading, switch, music, camera,
+  alarm panel, robot vacuum, clock with weather, and alerts for open windows, leaks, smoke and low batteries.
 - **Everything on the page is a module**: one small JavaScript file that you or the AI can change.
 - **Undo.** The last 50 versions are kept.
 - **Editing by hand**, for when moving a widget is quicker than asking.
@@ -68,7 +68,8 @@ A widget written by an AI is code, so Pult does not trust it.
 - Each module runs in its own sandboxed frame, with no access to the page, your session or the
   entities of other widgets. It sees and controls only the entities it is bound to.
 - While a change is only proposed, its widgets cannot control anything.
-- Locks, alarms, covers, valves and sirens ask you before every action.
+- Locks, alarms, covers, valves and sirens ask you before every action. If your alarm has a code, the
+  panel asks for it and the module never sees it.
 - A module that breaks goes dark alone. The rest of the page and the **Put back** button keep working.
 - The AI edits a copy of the dashboard's files. It has no access to Home Assistant, its files or its
   secrets.

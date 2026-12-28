@@ -36,17 +36,21 @@ pult.module({
 });
 ```
 
-- `ctx.<slot>` is `{id, name, state, num, on, ok, unit, attr, changed}`, or a list of them for `many`.
+- `ctx.<slot>` is `{id, name, state, num, on, ok, unit, attr, picture, changed}`, or a list of them for `many`.
   `ok` is false when the entity is unavailable, `num` is the state as a number or null.
 - `ctx`: also `width`, `height` in pixels, `options`, `lang`, `t(en, ru)`, `fmt(number, digits)`.
 - `api.call(slot, service, data, index)` calls a service of that entity's own domain on it alone.
   `api.history(slot, hours, index)` gives a promise of `[[milliseconds, number], …]`.
+  `api.image(slot, index)` gives a promise of the picture of a camera or a player as a data URL for
+  `<img>`, or null; ask only when `picture` is true. A camera is a still: ask again every 10 seconds, and
+  never before the last one has come.
   `api.more(slot, index)` opens Home Assistant's dialog for the entity.
 - A module lives in a sandboxed frame: no network, no imports, no images by URL, no storage, no access
   to the page or to entities outside `bind`. Draw with HTML, CSS and inline SVG.
 - Never put an entity id, a room name or a person's name in a module: they belong in `bind` and
   `options`. The same module must work in another home.
 - Put text on screen with `textContent`, never `innerHTML`, when it comes from `ctx`.
+- Locks, alarms and covers ask for confirmation, and an alarm for its code, by themselves: draw neither.
 - Never call a service from `setup` or from an update, only in answer to a touch.
 
 ## House style
@@ -60,5 +64,9 @@ An instrument from the near future: pure black, thin luminous arcs and lines, la
 - State is never told by colour alone: add a word, a position or a shape.
 - Progress is an arc or a row of segments with a bright round marker at the current value.
 - Nothing under 14 px, touch targets at least 44 px. It is read from two metres.
+- Any word may be long, and in another language longer: `api.fit(node, max, min)` gives a node with
+  `white-space: nowrap; overflow: hidden` the largest font that fits its width. Call it after setting the
+  text. Clipped text needs `line-height` 1.25 or more, or letters lose their tails.
+- In SVG do not combine `pathLength` with `vector-effect`: the dashes break.
 - Fit the size given: use `ctx.width` and `ctx.height`, drop details in a small widget, never scroll.
 - Real `<button>`s with an `aria-label` when they have no text. No motion except to show a change.

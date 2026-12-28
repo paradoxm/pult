@@ -16,14 +16,14 @@ const WORDS = {
     thinking: 'Drawing…', noAi: 'Install the AI Agent add-on to change the dashboard by talking',
     noToken: 'AI Agent is found, but has no key. Set api_token in its configuration and restart the add-on',
     left: 'Earlier', right: 'Later', narrower: 'Narrower', wider: 'Wider', lower: 'Lower', taller: 'Taller',
-    remove: 'Remove', sure: 'Do it?', menu: 'Menu', loading: 'Loading…', failed: 'Could not load the dashboard',
+    remove: 'Remove', sure: 'Do it?', code: 'Code', menu: 'Menu', loading: 'Loading…', failed: 'Could not load the dashboard',
     decide: 'Keep it?'},
   ru: {ask: 'Что изменить?', keep: 'Оставить', revert: 'Вернуть', undo: 'Отменить', edit: 'Правка', done: 'Готово',
     proposed: 'предложено', broken: 'Модуль не работает', fix: 'Попросить ИИ починить', stop: 'Стоп', send: 'Отправить',
     thinking: 'Рисую…', noAi: 'Чтобы менять дашборд словами, установите аддон AI Agent',
     noToken: 'AI Agent найден, но в нём нет ключа. Задайте api_token в его конфигурации и перезапустите аддон',
     left: 'Раньше', right: 'Позже', narrower: 'Уже', wider: 'Шире', lower: 'Ниже', taller: 'Выше',
-    remove: 'Убрать', sure: 'Выполнить?', menu: 'Меню', loading: 'Загрузка…', failed: 'Не удалось загрузить дашборд',
+    remove: 'Убрать', sure: 'Выполнить?', code: 'Код', menu: 'Меню', loading: 'Загрузка…', failed: 'Не удалось загрузить дашборд',
     decide: 'Оставить?'},
 };
 
@@ -46,7 +46,7 @@ const frameHtml = (runtime, font, theme, source) => `<!doctype html><html><head>
 <style>${font}*{box-sizing:border-box;margin:0}html,body,#root{height:100%;overflow:hidden}
 body{background:transparent;color:var(--fg);font:500 16px/1.25 var(--font);-webkit-tap-highlight-color:transparent;user-select:none}
 button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;min-width:44px;min-height:44px}
-button:focus-visible{outline:2px solid var(--ai);outline-offset:-2px}svg{display:block;overflow:visible}
+button:focus-visible{outline:2px solid var(--ai);outline-offset:-2px}svg{display:block;overflow:visible}[hidden]{display:none!important}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}</style></head>
 <body><div id="root"></div><script>${runtime}</script><script>${source.replace(/<\/script/gi, '<\\/script')}</script></body></html>`;
 
@@ -75,12 +75,14 @@ class Widget {
     const state = this.panel.hass.states[id];
     if (!state) return null;
     const num = parseFloat(state.state);
+    // Both carry a key to the picture, and a module has no use for it: it asks the panel instead.
+    const {access_token, entity_picture, ...attr} = state.attributes;
     return {
       id, name: state.attributes.friendly_name || id, state: state.state,
       num: Number.isFinite(num) ? num : null,
       on: !['off', 'unavailable', 'unknown', 'closed', 'idle', 'standby', 'paused', 'locked'].includes(state.state),
       ok: state.state !== 'unavailable' && state.state !== 'unknown',
-      unit: state.attributes.unit_of_measurement || '', attr: state.attributes, changed: Date.parse(state.last_changed),
+      unit: state.attributes.unit_of_measurement || '', attr, picture: !!entity_picture, changed: Date.parse(state.last_changed),
     };
   }
 
@@ -109,13 +111,13 @@ class Widget {
       if (entityId) this.panel.dispatchEvent(new CustomEvent('hass-more-info', {bubbles: true, composed: true, detail: {entityId}}));
     }
     if (data.type === 'call') this.call(data);
-    if (data.type === 'history') {
-      const points = await this.history(data).catch(() => []);
-      this.post({type: 'history', ask: data.ask, points});
+    if (data.type === 'history' || data.type === 'image') {
+      const value = await this[data.type](data).catch(() => (data.type === 'image' ? null : []));
+      this.post({type: 'answer', ask: data.ask, value});
     }
   }
 
-  call({slot, service, data, index}) {
+  async call({slot, service, data, index}) {
     const id = this.bound(slot, index);
     // A proposed module is only looked at until somebody keeps it.
     if (this.locked || !id || !/^[a-z_]+$/.test(service)) return;
@@ -124,9 +126,33 @@ class Widget {
     if (this.calls.length >= 20) return;
     this.calls.push(now);
     const [domain] = id.split('.');
-    if (CONFIRM.has(domain) && !confirm(`${this.entity(id)?.name}: ${service.replaceAll('_', ' ')}. ${this.panel.w.sure}`)) return;
+    const {hass, w} = this.panel;
+    if (CONFIRM.has(domain)) {
+      const localize = await hass.loadBackendTranslation?.('services', domain).catch(() => null);
+      const does = localize?.(`component.${domain}.services.${service}.name`) || service.replaceAll('_', ' ');
+      if (!confirm(`${this.entity(id)?.name}: ${does}. ${w.sure}`)) return;
+    }
+    // The code goes from the person to Home Assistant; the module never sees it.
+    const {code_format, code_arm_required} = hass.states[id]?.attributes || {};
+    if (domain === 'alarm_control_panel' && code_format && (service === 'alarm_disarm' || code_arm_required)) {
+      const code = prompt(w.code);
+      if (!code) return;
+      data = {...data, code};
+    }
     const {entity_id, device_id, area_id, floor_id, label_id, ...safe} = data || {};
-    this.panel.hass.callService(domain, service, safe, {entity_id: id})?.catch?.(() => this.push(true));
+    hass.callService(domain, service, safe, {entity_id: id})?.catch?.(() => this.push(true));
+  }
+
+  async image({slot, index}) {
+    const path = this.panel.hass.states[this.bound(slot, index)]?.attributes.entity_picture;
+    if (!path?.startsWith('/api/')) return null;
+    const answer = await fetch(path, {cache: 'no-store'});
+    if (!answer.ok) return null;
+    const full = await createImageBitmap(await answer.blob());
+    const size = Math.min(1, 1280 / full.width);
+    const canvas = el('canvas', {width: full.width * size, height: full.height * size});
+    canvas.getContext('2d').drawImage(full, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL('image/jpeg', .8);
   }
 
   async history({slot, hours, index}) {

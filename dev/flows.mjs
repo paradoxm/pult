@@ -66,6 +66,11 @@ export default async (page, panel) => {
   ok('and the AI is asked', (await get()).talk.some(line => line.who === 'user' && line.text.includes('(moon, ')));
   await press('Вернуть');
 
+  await ask('thick');
+  await page.waitForTimeout(1500);
+  ok('a look that cuts widgets off says so too', (await panel.locator('.log').innerText()).includes('не помещается'));
+  await press('Вернуть');
+
   await ask('round');
   const box3 = await panel.locator('[data-id=w3]').evaluate(node => { const {backgroundColor, borderTopWidth, borderRadius, paddingTop} = getComputedStyle(node); return [backgroundColor, borderTopWidth, borderRadius, paddingTop].join('|'); });
   ok('one look for every widget', box3 === 'rgb(17, 34, 51)|2px|20px|10px', box3);

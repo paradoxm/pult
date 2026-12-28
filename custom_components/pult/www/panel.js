@@ -142,7 +142,7 @@ class Widget {
     if (data.type === 'error') this.fail(data.message);
     if (data.type === 'over') {
       this.over = +data.px || 0;
-      if (this.proposed) this.panel.drawChat();
+      if (this.panel.data?.proposal) this.panel.drawChat();
     }
     if (data.type === 'more') {
       const entityId = this.bound(data.slot, data.index);
@@ -532,7 +532,7 @@ class PultPanel extends HTMLElement {
       node.classList.toggle('at', !!place?.x);
       node.dataset.at = place?.pin || '';
       // Moving a frame in the document reloads it, so order is told by CSS and nodes stay put.
-      node.style.cssText = place?.size ? anchored(place.pin || place.at, place.size)
+      node.style.cssText = place?.size ? `${anchored(place.pin || place.at, place.size)};--surface:none;--edge:0 solid;--radius:0;--pad:0`
         : `--w:${spec.w};--h:${spec.h};--p:${spec.w <= 3 ? 2 : 4};order:${index}${place ? `;--x:${place.x};--y:${place.y}` : ''}`;
       for (const [key, value] of Object.entries(spec.look || {})) node.style.setProperty(`--${key}`, value);
       node.classList.toggle('selected', this.selected === spec.id);
@@ -638,7 +638,8 @@ class PultPanel extends HTMLElement {
       lines.push(line('ai now', data.said || w.thinking),
         el('button', {className: 'stop', textContent: w.stop, onclick: () => this.send({type: 'pult/stop'})}));
     }
-    for (const {spec, over, frame} of waiting ? this.widgets.filter(widget => widget.proposed && !widget.failed && widget.over > 3) : []) {
+    const restyled = waiting && !same(this.data.current.theme, this.view.theme);
+    for (const {spec, over, frame} of waiting ? this.widgets.filter(widget => (widget.proposed || restyled) && !widget.failed && widget.over > 3) : []) {
       const text = w.tight(spec.options?.title || spec.module, over);
       lines.push(line('event', text), el('button', {className: 'stop', textContent: w.fix,
         onclick: () => this.ask(`${text} (${spec.id}, ${frame.clientWidth}×${frame.clientHeight} px)`)}));

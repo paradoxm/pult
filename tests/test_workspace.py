@@ -243,3 +243,16 @@ def test_the_conversation_outlives_a_restart(files):
     assert Workspace(files.current.parent).load_talk()[0]["text"] == "сделай крупнее"
     files.talk.write_text("{")
     assert files.load_talk() == []
+
+
+def test_an_odd_field_from_before_does_not_stop_the_ai(files):
+    old = layout(title="Hall")
+    workspace.check_fields(layout(title="Hall", w=3), old)
+    with pytest.raises(Invalid, match="colour"):
+        workspace.check_fields(layout(title="Hall", colour="red"), old)
+
+
+@pytest.mark.parametrize("text", ["null", "{}", '["x"]', '[{"who": 1, "text": "a"}]'])
+def test_a_conversation_of_a_wrong_shape_is_forgotten(files, text):
+    files.talk.write_text(text)
+    assert files.load_talk() == []

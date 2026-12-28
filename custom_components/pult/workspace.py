@@ -59,25 +59,41 @@ FIELDS = {
 }
 
 
-def _only(value: Any, what: str) -> None:
-    if isinstance(value, dict) and (odd := sorted(set(value) - FIELDS[what])):
-        known = ", ".join(sorted(FIELDS[what]))
-        raise InvalidDashboard(f"{what} has no field {odd[0]!r}; it knows {known}")
+def _odd_fields(layout: dict[str, Any]) -> set[tuple[str, str, str]]:
+    found = set()
 
+    def look(value: Any, what: str, owner: str = "") -> None:
+        if isinstance(value, dict):
+            found.update((what, owner, key) for key in set(value) - FIELDS[what])
 
-def check_fields(layout: dict[str, Any]) -> None:
-    """Refuse a field nobody reads: the AI would say it is done, and nothing would change."""
-    _only(layout, "the dashboard")
+    look(layout, "the dashboard")
     windows, pinned = layout.get("windows", []), layout.get("pinned", [])
     for what, holders in (("a page", layout["pages"]), ("a window", windows)):
         for holder in holders:
-            _only(holder, what)
-            _only(holder.get("show"), "`show`")
+            look(holder, what, holder["id"])
+            look(holder.get("show"), "`show`", holder["id"])
     for holder in (*layout["pages"], *windows, {"widgets": pinned}):
         for widget in holder["widgets"]:
-            _only(widget, "a widget")
-            _only(widget.get("place"), "`place`")
-            _only(widget.get("show"), "`show`")
+            look(widget, "a widget", widget["id"])
+            look(widget.get("place"), "`place`", widget["id"])
+            look(widget.get("show"), "`show`", widget["id"])
+    return found
+
+
+def check_fields(layout: dict[str, Any], before: dict[str, Any] | None = None) -> None:
+    """Refuse a field nobody reads: the AI would say it is done, and nothing would change.
+
+    What was there `before` the request is not its fault.
+    """
+    odd = _odd_fields(layout) - (_odd_fields(before) if before else set())
+    if odd:
+        raise InvalidDashboard(
+            "; ".join(
+                f"{what}{f' ({owner})' if owner else ''} has no field {key!r}, "
+                f"it knows {', '.join(sorted(FIELDS[what]))}"
+                for what, owner, key in sorted(odd)
+            )
+        )
 
 
 def _check_id(value: Any, taken: set[str], what: str) -> None:
@@ -343,9 +359,14 @@ class Workspace:
 
     def load_talk(self) -> list[dict[str, str]]:
         try:
-            return json.loads(self.talk.read_text("utf-8"))
+            talk = json.loads(self.talk.read_text("utf-8"))
         except (OSError, ValueError):
             return []
+        return [
+            line
+            for line in (talk if isinstance(talk, list) else [])
+            if isinstance(line, dict) and all(isinstance(line.get(key), str) for key in ("who", "text"))
+        ]
 
     def save_talk(self, talk: list[dict[str, str]]) -> None:
         fresh = self.talk.with_name("talk.new")

@@ -21,7 +21,8 @@ user wants more than a flowing page, also `windows`, `pinned`, `tabs`, `ai` and 
 - `{"pin": "bottom", "size": [320, 64]}`: at the edge of the screen while the page scrolls under it. In the
   top-level list `pinned` such widgets stay over every page; in a page's list, over that page. Not in a window.
 - `at` and `pin` are `top-left top top-right left center right bottom-left bottom bottom-right`.
-- A widget with `place` has a transparent background, so a small module works over a picture as it is.
+- A widget with `place` has a transparent background, so a small module works over a picture as it is. With
+  `size` it takes no part in the common surface either, only in one of its own `look`.
 
 **Windows** open over the page: `"windows": [{"id", "title", "w", "widgets", "show"}]`.
 

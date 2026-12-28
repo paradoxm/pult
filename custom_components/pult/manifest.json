@@ -1,6 +1,7 @@
 {
   "domain": "pult",
   "name": "Pult",
+  "after_dependencies": ["hassio"],
   "categories": ["ai_voice"],
   "codeowners": ["@paradoxm"],
   "config_flow": true,
@@ -10,5 +11,5 @@
   "iot_class": "local_push",
   "issue_tracker": "https://github.com/paradoxm/pult/issues",
   "single_config_entry": true,
-  "version": "0.1.1"
+  "version": "0.1.2"
 }

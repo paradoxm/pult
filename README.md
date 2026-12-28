@@ -36,8 +36,7 @@ Home Assistant and lives in **Settings → Marketplace**, no longer in the sideb
 
    Or by hand: **Settings → Marketplace → Add from link**, paste `https://github.com/paradoxm/pult`.
 2. Adding it only puts it on the list. Open the page of Pult there and press **Install**.
-3. **Settings → Devices & services → Add integration → Pult.** Leave the address empty to start
-   without AI. Pult then appears in the sidebar.
+3. **Settings → Devices & services → Add integration → Pult**, and confirm. Pult then appears in the sidebar.
 
 Updates need a restart of Home Assistant.
 
@@ -47,9 +46,12 @@ Pult talks to [AI Agent](https://github.com/paradoxm/ha-addon-ai-agent), a Home 
 runs Claude Code or Google Antigravity on your own subscription.
 
 1. Install AI Agent and sign in to one of the two.
-2. In its configuration, set `api_token` to a long random string and open port `7682`.
-3. In the settings of the Pult integration enter `http://<your Home Assistant address>:7682` and the
-   same token.
+2. In its **Configuration** set `api_token`: invent any 16 or more letters and digits. Save and
+   restart the add-on.
+
+That is all. Pult asks the Supervisor for the add-on's address and this token by itself, and there is
+no port to open. Only if AI Agent runs on another machine, enter its address, such as
+`http://192.168.1.10:7682`, and the same token in the settings of the Pult integration.
 
 The model is `opus` by default, which always means the newest Claude Opus. Only administrators can
 change the dashboard.
@@ -90,6 +92,7 @@ How to write a module: [GUIDE.md](custom_components/pult/GUIDE.md). It is the sa
 ```sh
 uvx pytest tests     # the files of a dashboard
 dev/run.sh           # a throwaway Home Assistant with demo devices and a stand-in AI, needs Docker
+dev/check_addon.sh    # finding the AI Agent add-on, needs Docker
 ```
 
 It opens on `http://127.0.0.1:8124`, user `test`, password `test-only`.

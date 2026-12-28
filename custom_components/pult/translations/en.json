@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Pult",
-        "description": "To change the dashboard by talking to it, connect the AI Agent add-on. Leave the address empty to use the dashboard without AI.",
+        "description": "Install the AI Agent add-on to change the dashboard by talking to it, or give its address if it runs elsewhere. You can leave both fields empty: the dashboard works without AI, and connects by itself once the add-on is installed.",
         "data": {
           "url": "AI Agent address",
           "token": "AI Agent API token",
@@ -14,10 +14,22 @@
           "url": "For example {example}. The port is opened on the add-on's Network tab.",
           "model": "opus always means the newest Claude Opus."
         }
+      },
+      "addon": {
+        "title": "Pult",
+        "description": "AI Agent is found on this Home Assistant and will be connected by itself.",
+        "data": {
+          "agent": "Agent",
+          "model": "Model"
+        },
+        "data_description": {
+          "model": "opus always means the newest Claude Opus."
+        }
       }
     },
     "error": {
-      "agent": "Could not connect: {reason}"
+      "agent": "Could not connect: {reason}",
+      "token_missing": "Its API token is not set yet. Open the AI Agent add-on, Configuration, invent an api_token of at least 16 letters and digits, save and restart the add-on. You can go on now and do it later."
     },
     "abort": {
       "single_instance_allowed": "Pult"
@@ -27,7 +39,7 @@
     "step": {
       "init": {
         "title": "Pult",
-        "description": "To change the dashboard by talking to it, connect the AI Agent add-on. Leave the address empty to use the dashboard without AI.",
+        "description": "Leave the address empty to use the AI Agent add-on on this Home Assistant. Fill it in only if AI Agent runs elsewhere.",
         "data": {
           "url": "AI Agent address",
           "token": "AI Agent API token",

@@ -18,7 +18,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.loader import async_get_integration
 
-from . import home
+from . import addon, home
 from .agent import GUIDE, Agent, AgentError, merge
 from .const import CONF_AGENT, CONF_MODEL, CONF_TOKEN, CONF_URL, DEFAULT_AGENT, DEFAULT_MODEL, DOMAIN
 from .workspace import InvalidDashboard, Workspace
@@ -44,6 +44,13 @@ class Pult:
         for listener in list(self.listeners):
             listener(event)
 
+    async def connection(self) -> tuple[str, str] | None:
+        """Where the AI is: the address typed in the settings, or else the add-on on this home."""
+        options = self.entry.options
+        if options.get(CONF_URL):
+            return options[CONF_URL], options.get(CONF_TOKEN, "")
+        return await addon.find(self.hass)
+
     async def snapshot(self) -> dict[str, Any]:
         def read() -> dict[str, Any]:
             return {
@@ -53,9 +60,11 @@ class Pult:
                 "versions": len(self.files.versions()),
             }
 
+        found = await self.connection()
         return {
             **await self.hass.async_add_executor_job(read),
-            "ai": bool(self.entry.options.get(CONF_URL)),
+            "ai": bool(found and found[1]),
+            "token_missing": bool(found and not found[1]),
             "busy": self.task is not None,
             "said": self.said,
             "error": self.error,
@@ -86,10 +95,12 @@ class Pult:
     async def _propose(self, text: str, page: str | None) -> None:
         run = self.hass.async_add_executor_job
         options = self.entry.options
+        found = await self.connection()
+        if not found:
+            raise AgentError("AI Agent is not connected")
         agent = Agent(
             async_get_clientsession(self.hass),
-            options[CONF_URL],
-            options.get(CONF_TOKEN, ""),
+            *found,
             options.get(CONF_AGENT, DEFAULT_AGENT),
             options.get(CONF_MODEL, DEFAULT_MODEL),
         )
@@ -241,9 +252,7 @@ def ws_subscribe(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -> N
 @callback
 def ws_ask(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -> None:
     pult = _pult(hass)
-    if not pult.entry.options.get(CONF_URL):
-        connection.send_error(msg["id"], "no_ai", "AI Agent is not connected")
-    elif pult.task:
+    if pult.task:
         connection.send_error(msg["id"], "busy", "A change is already under way")
     else:
         pult.ask(msg["text"], msg.get("page"))

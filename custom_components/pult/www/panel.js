@@ -13,13 +13,15 @@ const FONT = Promise.all(['normal', 'italic'].map(async style => {
 const WORDS = {
   en: {ask: 'What should change?', keep: 'Keep', revert: 'Put back', undo: 'Undo', edit: 'Edit', done: 'Done',
     proposed: 'proposed', broken: 'This module does not work', fix: 'Ask AI to fix it', stop: 'Stop', send: 'Send',
-    thinking: 'Drawing…', noAi: 'Connect AI Agent in the integration settings to change the dashboard by talking',
+    thinking: 'Drawing…', noAi: 'Install the AI Agent add-on to change the dashboard by talking',
+    noToken: 'AI Agent is found, but has no key. Set api_token in its configuration and restart the add-on',
     left: 'Earlier', right: 'Later', narrower: 'Narrower', wider: 'Wider', lower: 'Lower', taller: 'Taller',
     remove: 'Remove', sure: 'Do it?', menu: 'Menu', loading: 'Loading…', failed: 'Could not load the dashboard',
     decide: 'Keep it?'},
   ru: {ask: 'Что изменить?', keep: 'Оставить', revert: 'Вернуть', undo: 'Отменить', edit: 'Правка', done: 'Готово',
     proposed: 'предложено', broken: 'Модуль не работает', fix: 'Попросить ИИ починить', stop: 'Стоп', send: 'Отправить',
-    thinking: 'Рисую…', noAi: 'Чтобы менять дашборд словами, подключите AI Agent в настройках интеграции',
+    thinking: 'Рисую…', noAi: 'Чтобы менять дашборд словами, установите аддон AI Agent',
+    noToken: 'AI Agent найден, но в нём нет ключа. Задайте api_token в его конфигурации и перезапустите аддон',
     left: 'Раньше', right: 'Позже', narrower: 'Уже', wider: 'Шире', lower: 'Ниже', taller: 'Выше',
     remove: 'Убрать', sure: 'Выполнить?', menu: 'Меню', loading: 'Загрузка…', failed: 'Не удалось загрузить дашборд',
     decide: 'Оставить?'},
@@ -335,7 +337,7 @@ class PultPanel extends HTMLElement {
       rows.push(el('div', {className: 'talk' + (data.error ? ' error' : '')}, el('p', {textContent: data.error || data.said})));
     }
     if (!data.ai) {
-      rows.push(el('p', {className: 'hint', textContent: w.noAi}));
+      rows.push(el('p', {className: 'hint', textContent: data.token_missing ? w.noToken : w.noAi}));
     } else {
       const input = el('input', {placeholder: w.ask, ariaLabel: w.ask, value: draft, maxLength: 4000, enterKeyHint: 'send', disabled: data.busy});
       const form = el('form', {className: data.busy ? 'busy' : '', onsubmit: event => {

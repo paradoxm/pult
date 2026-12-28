@@ -273,6 +273,9 @@ def test_pictures_screens_and_offsets(files):
     files.check({**files.load(), "layout": made})
     workspace.check_fields(made)
     made["pages"].pop(0)
+    made["pages"].append({"id": "wall", "title": "Wall", "screen": "wide", "widgets": []})
+    files.check({**files.load(), "layout": made})
+    made["pages"][-1]["hidden"] = True
     with pytest.raises(Invalid, match="every screen"):
         files.check({**files.load(), "layout": made})
 

@@ -56,6 +56,8 @@ cannot see the image: ask where things are, or say that the places are a guess.
 
 **Phone and tablet.** On a phone (up to 700 px wide) everything flows in 4 columns. `"screen": "phone"` or
 `"wide"` in a widget or a page shows it only there: a short page for the phone, a large one for the wall.
+Each of the two needs a page that is not `hidden`. A button that opens a page of one screen takes the same
+`screen`: on the other one it does nothing.
 
 **The frame.** `"tabs"`: `top` (as it is without it), `bottom`, `left` or `none`. `"ai"`: the corner of the AI
 button, `right` or `left`.

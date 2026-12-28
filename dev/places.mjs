@@ -128,6 +128,7 @@ export default async (page, panel) => {
         {id: 'one', module: 'button', place: {on: 'map', at: 'top-right', size: [64, 64]}, options: {open: 'plan'}},
         {id: 'two', module: 'button', place: {on: 'map', at: 'top-right', size: [64, 64], offset: [-72, 0]}, options: {open: 'plan'}},
         {id: 'shy', module: 'picture', w: 4, h: 3, behind: {camera: 'camera.demo_camera'}, show: {entity: light, state: 'nothing'}},
+        {id: 'far', module: 'picture', place: {on: 'shy', at: 'top', size: [64, 64]}, behind: {camera: 'camera.demo_camera'}},
         {id: 'live', module: 'picture', w: 4, h: 3, bind: {it: 'camera.demo_camera'}, behind: {camera: 'camera.demo_camera'}, options: {title: 'Двор'}},
       ]},
       {id: 'small', title: 'Телефон', screen: 'phone', widgets: [{id: 'tiny', module: 'clock', w: 4, h: 1}]},
@@ -140,7 +141,15 @@ export default async (page, panel) => {
   ok('two buttons share a corner', Math.abs(one.x - two.x - 72) < 1 && one.y === two.y, JSON.stringify([one, two]));
   ok('the picture is there', await at('map').locator(':scope > .behind img').evaluate(img => img.naturalWidth > 0));
   ok('a camera plays under a widget and a page', await at('live').locator(':scope > .behind ha-camera-stream').count() === 1 && await panel.locator('.stage > .behind ha-camera-stream').count() === 1);
-  ok('and not under a hidden one', await at('shy').locator('ha-camera-stream').count() === 0);
+  ok('and not under a hidden one or what sits on it', await at('shy').locator('ha-camera-stream').count() === 0 && await at('far').locator('ha-camera-stream').count() === 0);
+  await panel.evaluate(node => node.open('small'));
+  ok('a page of the other screen does not open', await at('map').isVisible());
+  ok('a broken module over a picture tells why', await panel.evaluate(node => {
+    const widget = node.widgets.find(({spec}) => spec.id === 'live');
+    widget.fail('no moon');
+    const box = widget.node.querySelector('.broken'), {left, top, width, height} = box.getBoundingClientRect();
+    return box.contains(node.shadowRoot.elementFromPoint(left + width / 2, top + height / 2)) && getComputedStyle(box).position === 'relative';
+  }));
   ok('a page for the phone has no tab here', await panel.locator('nav').getByText('Телефон').count() === 0);
   await page.screenshot({path: '/tmp/p9.png'});
   await page.setViewportSize({width: 390, height: 800}); await wait(1500);

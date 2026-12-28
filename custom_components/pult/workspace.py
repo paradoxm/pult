@@ -247,8 +247,15 @@ def check_layout(
     pages, windows = layout.get("pages"), layout.get("windows", [])
     _need(isinstance(pages, list) and pages, "layout.json needs a non-empty list `pages`")
     _need(
-        any(not isinstance(page, dict) or not (page.get("hidden") or page.get("screen")) for page in pages),
-        "at least one page must be there for every screen: not `hidden` and without `screen`",
+        all(
+            any(
+                not isinstance(page, dict)
+                or (not page.get("hidden") and page.get("screen", screen) == screen)
+                for page in pages
+            )
+            for screen in ("phone", "wide")
+        ),
+        "every screen, `phone` and `wide`, needs at least one page that is not `hidden`",
     )
     _need(isinstance(windows, list), "`windows` must be a list")
     _need(layout.get("tabs", "top") in TABS, f"`tabs` must be one of {', '.join(TABS)}")

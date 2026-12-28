@@ -426,7 +426,9 @@ class PultPanel extends HTMLElement {
     // Only what arrives while somebody looks: after a reload the dot on the button is enough.
     if (this.drawn && said && this.shown !== said) {
       this.reveal = true;
-      const touched = holder => holder.widgets.some(spec => this.isProposed(spec));
+      const before = id => this.data.current.layout.pages.find(page => page.id === id);
+      const touched = holder => fits(holder) && (holder.widgets.some(spec => fits(spec) && this.isProposed(spec))
+        || (!!holder.behind && !same(holder.behind, before(holder.id)?.behind)));
       const here = touched(pages.find(page => page.id === this.page)) || touched({widgets: pinned});
       const page = here ? null : pages.find(touched);
       if (page) this.page = page.id;
@@ -445,7 +447,9 @@ class PultPanel extends HTMLElement {
   /** Shows a page or a window. False when there is none with this id. */
   open(id) {
     const {pages, windows = []} = this.view.layout;
-    const page = pages.some(item => item.id === id);
+    const page = pages.find(item => item.id === id);
+    // A page of the other screen: stay where you are.
+    if (page && !fits(page)) return true;
     if (!page && !windows.some(item => item.id === id)) return false;
     if (!page && !this.window) this.from = this.shadowRoot.activeElement;
     this.window = page ? null : id;
@@ -498,7 +502,7 @@ class PultPanel extends HTMLElement {
       const {node, spec, proposed} = widget;
       node.hidden = !!spec.show && !this.holds(spec.id, spec.show) && !proposed && !this.editing;
       // Nobody watches a hidden camera, so none is asked for.
-      if (spec.behind || widget.behind) (widget.behind ??= new Behind(node)).show(node.hidden ? null : spec.behind, this.hass);
+      if (spec.behind || widget.behind) (widget.behind ??= new Behind(node)).show(node.closest('[hidden]') ? null : spec.behind, this.hass);
     }
     const {behind} = this.shownPage;
     if (behind || this.ground) (this.ground ??= new Behind(this.stage)).show(behind, this.hass);
@@ -617,7 +621,7 @@ class PultPanel extends HTMLElement {
     }
     const act = (sign, label, change, off) => el('button', {textContent: sign, title: label, ariaLabel: label, disabled: off,
       onclick: () => { change(); this.save(); }});
-    const next = by => { let to = index + by; while (list[to]?.place) to += by; return to; };
+    const next = by => { let to = index + by; while (list[to] && (list[to].place || !fits(list[to]))) to += by; return to; };
     const move = by => () => { const to = next(by); list.splice(index, 1); list.splice(to, 0, spec); };
     const drop = () => list.splice(0, list.length, ...list.filter(item => item !== spec && item.place?.on !== spec.id));
     if (!place) cover.append(act('←', w.left, move(-1), !list[next(-1)]), act('→', w.right, move(1), !list[next(1)]));

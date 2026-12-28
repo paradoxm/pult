@@ -39,6 +39,7 @@ jobs:
           - node shot.mjs out.png 1280 800 flows.mjs
           - node shot.mjs out.png 1400 900 places.mjs
           - node shot.mjs out.png 1200 800 frames.mjs
+          - PHONE=1 node shot.mjs out.png 360 800 phone.mjs
           - uv run --with aiohttp python check_server.py
           - ./check_addon.sh
     defaults:

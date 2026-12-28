@@ -135,3 +135,5 @@ pult.module({
 - Locks, alarms, sirens, valves, gates and garage doors ask for confirmation, and an alarm for its code, by
   themselves: draw neither. Blinds, curtains and shutters move at once.
 - Never call a service from `setup` or from an update, only in answer to a touch.
+- A finger on a widget must still scroll the page: never put `touch-action: none` on anything large. A slider
+  takes `pan-y`, and only its handle, an HTML element of about 50 px and not a shape in an SVG, takes `none`.

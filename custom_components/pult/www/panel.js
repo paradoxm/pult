@@ -546,6 +546,10 @@ class PultPanel extends HTMLElement {
       ...(admin && !this.data.proposal && !this.data.busy ? [el('button', {textContent: this.editing ? this.w.done : this.w.edit,
         onclick: () => { this.editing = !this.editing; this.selected = null; this.draw(); }})] : []),
     );
+    if (this.tab !== this.page) {
+      this.tab = this.page;
+      this.nav.querySelector('.on')?.scrollIntoView({block: 'nearest', inline: 'nearest'});
+    }
   }
 
   drawGrid() {

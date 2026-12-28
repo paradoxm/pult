@@ -28,6 +28,7 @@ lights blue"*. The change appears on the screen, marked as proposed, with two bu
 - **Tabs** at the top, at the bottom, on the left, or none.
 - **Everything on the page is a module**: one small JavaScript file that you or the AI can change.
 - **Undo.** The last 50 versions are kept.
+- **Show it.** Paste a screenshot with an arrow on it (Ctrl+V) or attach a picture: *"make this one smaller"*.
 - **It remembers.** *"Bigger"*, *"no, the other one"*, an answer to its question: the AI knows what you talked
   about, also after a restart.
 - **One look.** *"Give everything a thin frame"*, *"rounder"*: the look belongs to the whole dashboard, and the next
@@ -91,7 +92,7 @@ A widget written by an AI is code, so Pult does not trust it.
   secrets.
 
 Two things to know. With each request the AI provider receives the layout, and can look through the
-names, areas, current states and abilities of your entities, and the conversation about the dashboard. And the sandbox blocks network requests, but a
+names, areas, current states and abilities of your entities, the conversation about the dashboard and the pictures you attach to it. And the sandbox blocks network requests, but a
 hostile module could still try to open a web address from its own frame. Pult shuts such a module at
 once, yet that one address may already have been requested, so install modules only from people you
 trust.

@@ -6,8 +6,8 @@ export default async (page, panel) => {
   const state = id => page.evaluate(id => document.querySelector('home-assistant').hass.states[id], id);
   const ask = async text => {
     if (!await panel.locator('section').isVisible()) await panel.locator('.spark').click();
-    await panel.locator('form input').fill(text);
-    await panel.locator('form input').press('Enter');
+    await panel.locator('form input:not([type=file])').fill(text);
+    await panel.locator('form input:not([type=file])').press('Enter');
     await page.waitForTimeout(1500);
   };
   const press = async name => { await panel.getByRole('button', {name, exact: true}).click(); await page.waitForTimeout(900); };
@@ -23,6 +23,63 @@ export default async (page, panel) => {
   const lit = await state(bound);
   ok('dragging the arc sets brightness', lit.state === 'on' && Math.abs(lit.attributes.brightness / 2.55 - 57) < 8, JSON.stringify([lit.state, lit.attributes.brightness]));
   await page.screenshot({path: '/tmp/f1.png'});
+  await panel.locator('.spark').click();
+  const paste = (width, height) => panel.locator('form input:not([type=file])').evaluate(async (node, [width, height]) => {
+    const canvas = Object.assign(document.createElement('canvas'), {width, height}), pen = canvas.getContext('2d');
+    // Noise is the hardest picture to make small.
+    const dots = pen.createImageData(width, height);
+    for (let i = 0; i < dots.data.length; i++) dots.data[i] = i % 4 === 3 ? 255 : Math.random() * 255;
+    pen.putImageData(dots, 0, 0);
+    const clipboardData = new DataTransfer();
+    clipboardData.items.add(new File([await new Promise(done => canvas.toBlob(done))], 'shot.png', {type: 'image/png'}));
+    node.dispatchEvent(new ClipboardEvent('paste', {clipboardData, bubbles: true, composed: true, cancelable: true}));
+  }, [width, height]);
+  const shots = panel.locator('.shots button');
+  await paste(2400, 1600);
+  await shots.first().waitFor();
+  await panel.locator('input[type=file]').setInputFiles([{name: 'a.png', mimeType: 'image/png', buffer: await page.screenshot()}, {name: 'b.png', mimeType: 'image/png', buffer: Buffer.from('no')}]);
+  await shots.nth(1).waitFor();
+  await page.waitForTimeout(500);
+  ok('pictures come by Ctrl+V and as files, and a bad file is named', await shots.count() === 2 && await panel.locator('.log .error').innerText() === 'Этот файл не открывается как картинка');
+  await page.screenshot({path: '/tmp/f0.png'});
+  const text = panel.locator('form input:not([type=file])'), chat = panel.locator('section');
+  await text.fill('half a wish');
+  await panel.locator('main').click({position: {x: 4, y: 4}});
+  ok('a click beside the conversation closes it', !await chat.isVisible());
+  await panel.locator('.spark').click();
+  ok('and the draft waits', await text.inputValue() === 'half a wish' && await shots.count() === 2);
+  await panel.locator('[data-id=w1]').click();
+  await page.waitForTimeout(300);
+  ok('so does a click on a widget', !await chat.isVisible());
+  await panel.locator('.spark').click();
+  const log = await panel.locator('.log').boundingBox();
+  await page.mouse.move(log.x + 60, log.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(log.x - 200, log.y + 20, {steps: 4});
+  await page.mouse.up();
+  ok('selecting its text past the edge does not', await chat.isVisible());
+  await panel.getByRole('button', {name: 'Закрыть', exact: true}).click();
+  await page.reload();
+  await panel.locator('.widget').first().waitFor();
+  await panel.locator('.spark').click();
+  ok('the draft outlives a reload', await text.inputValue() === 'half a wish' && await shots.count() === 2);
+  await panel.evaluate(node => {
+    node.real = node.hass.callWS;
+    node.hass.callWS = () => Promise.reject({type: 'result', success: false, error: {code: 3, message: 'Connection lost'}});
+  });
+  await text.press('Enter');
+  await page.waitForTimeout(400);
+  ok('what could not be sent comes back', await text.inputValue() === 'half a wish' && await shots.count() === 2 && await panel.locator('.log .error').innerText() === 'Connection lost');
+  await panel.evaluate(node => { node.hass.callWS = node.real; });
+  await shots.nth(1).click();
+  await paste(1568, 1568);
+  await paste(1568, 1568);
+  await shots.nth(2).waitFor();
+  await ask('look');
+  const seen = (await get()).talk.slice(-2);
+  ok('three heavy pictures reach the AI', seen[0].pictures?.length === 3 && seen[1].text.match(/pictures\//g)?.length === 6 && await shots.count() === 0, JSON.stringify(seen));
+  await page.screenshot({path: '/tmp/f00.png'});
+  await panel.locator('.spark').click();
   const before = ids((await get()).current);
 
   await ask('add a moon');

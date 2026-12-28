@@ -25,7 +25,7 @@ async def create(request):
 
 
 async def upload(request):
-    JOBS[request.match_info["id"]]["in"][request.match_info["path"]] = await request.text()
+    JOBS[request.match_info["id"]]["in"][request.match_info["path"]] = (await request.read()).decode("utf-8", "replace")
     return web.json_response({}, status=201)
 
 
@@ -35,6 +35,8 @@ def work(job):
     layout = json.loads(files["layout.json"])
     if "tell me" in text:
         job["result"] = job["prompt"].rsplit("The user asks:\n", 1)[0] + "\n".join(line for line in files["attributes.json"].splitlines() if '"light.' in line or '"camera.' in line)
+    if "look" in text:
+        job["result"] = f"{text}|{sorted(name for name in files if name.startswith('pictures/'))}"
     if "thick" in text:
         files["theme.json"] = json.dumps({**json.loads(files["theme.json"]), "pad": "60px"})
     if "round" in text:

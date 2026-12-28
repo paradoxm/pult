@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import logging
+import time
 from collections import deque
 from collections.abc import Callable
 from pathlib import Path
@@ -28,6 +30,8 @@ _LOGGER = logging.getLogger(__name__)
 HERE = Path(__file__).parent
 # Lines of the conversation the AI is reminded of.
 REMEMBERED = 16
+# Pictures of the conversation at hand: the next request may speak of the arrow in the last one.
+PICTURES = 6
 
 
 def lines(items: list[dict[str, Any]]) -> str:
@@ -45,7 +49,8 @@ class Pult:
         self.lock = asyncio.Lock()
         self.task: asyncio.Task[None] | None = None
         self.said = ""
-        self.talk: deque[dict[str, str]] = deque(maxlen=60)
+        self.talk: deque[dict[str, Any]] = deque(maxlen=60)
+        self.pictures: dict[str, bytes] = {}
 
     def tell(self, event: dict[str, Any]) -> None:
         for listener in list(self.hass.data[DOMAIN]):
@@ -98,15 +103,30 @@ class Pult:
         lines = []
         for line in list(self.talk)[:-1][-REMEMBERED:]:
             text = events.get(line["text"], "") if line["who"] == "event" else line["text"][:800]
+            text += self.shown(line)
             who = {"user": "User: ", "ai": "You: ", "error": "Pult: "}.get(line["who"], "")
             lines.append(f"{who}{text}\n")
         return "".join(lines)
 
-    def ask(self, text: str, page: str | None, screen: dict[str, Any]) -> None:
+    def shown(self, line: dict[str, Any]) -> str:
+        names = line.get("pictures")
+        if not names:
+            return ""
+        kept = [f"in/pictures/{name}" for name in names if name in self.pictures]
+        return f" [with {', '.join(kept) or 'a picture that is gone'}]"
+
+    def ask(
+        self, text: str, page: str | None, screen: dict[str, Any], pictures: list[bytes]
+    ) -> None:
         self.said = ""
-        self.talk.append({"who": "user", "text": text})
+        line: dict[str, Any] = {"who": "user", "text": text}
+        if pictures:
+            new = {f"{time.time_ns()}-{i}.jpg": data for i, data in enumerate(pictures, 1)}
+            line["pictures"] = list(new)
+            self.pictures = dict([*self.pictures.items(), *new.items()][-PICTURES:])
+        self.talk.append(line)
         task = self.entry.async_create_background_task(
-            self.hass, self._change(text, page, screen), "pult change", eager_start=False
+            self.hass, self._change(line, page, screen), "pult change", eager_start=False
         )
         self.task = task
         # Not inside the task: one that is stopped before its first step never gets to its end.
@@ -118,9 +138,9 @@ class Pult:
         self.task = None
         self.tell({"type": "changed"})
 
-    async def _change(self, text: str, page: str | None, screen: dict[str, Any]) -> None:
+    async def _change(self, line: dict[str, Any], page: str | None, screen: dict[str, Any]) -> None:
         try:
-            self.talk.append({"who": "ai", "text": await self._propose(text, page, screen)})
+            self.talk.append({"who": "ai", "text": await self._propose(line, page, screen)})
         except (AgentError, InvalidDashboard) as err:
             self.talk.append({"who": "error", "text": str(err)})
         except asyncio.CancelledError:
@@ -133,7 +153,8 @@ class Pult:
             self.talk.append({"who": "error", "text": wrong})
         await self.remember()
 
-    async def _propose(self, text: str, page: str | None, screen: dict[str, Any]) -> str:
+    async def _propose(self, line: dict[str, Any], page: str | None, screen: dict[str, Any]) -> str:
+        text = line["text"]
         run = self.hass.async_add_executor_job
         options = self.entry.options
         found = await self.connection()
@@ -151,7 +172,7 @@ class Pult:
             asked = [*base.pop("note")["asked"], text] if base else [text]
             base = base or await run(self.files.load)
         items, able = home.entities(self.hass, service=True), home.abilities(self.hass)
-        before = self.before()
+        before, shown, pictures = self.before(), self.shown(line), dict(self.pictures)
         known = {state.entity_id for state in self.hass.states.async_all()}
 
         def pack(dashboard: dict[str, Any]) -> dict[str, str]:
@@ -178,7 +199,7 @@ class Pult:
                 + (waiting if len(asked) > 1 else "")
                 + f"layout.json:\n{files['layout.json']}\n\ntheme.json:\n{files['theme.json']}\n\n"
                 f"style.md:\n{files['style.md']}\n\n"
-                f"The page on screen: {page or 'unknown'}{size}{window}\nThe user asks:\n{text}"
+                f"The page on screen: {page or 'unknown'}{size}{window}\nThe user asks:\n{text}{shown}"
             )
 
         def progress(said: str) -> None:
@@ -196,7 +217,7 @@ class Pult:
             check_fields(made["layout"], base["layout"])
             return made
 
-        said, written = await agent.change(request(files), guide, files, progress)
+        said, written = await agent.change(request(files), guide, files, pictures, progress)
         try:
             made = await run(accept, written)
         except InvalidDashboard as err:
@@ -213,7 +234,7 @@ class Pult:
                 f"{request(tried)}\n\nThese files already hold your previous attempt. It was refused: "
                 f"{err}. Correct it."
             )
-            said, more = await agent.change(again, guide, tried, progress)
+            said, more = await agent.change(again, guide, tried, pictures, progress)
             written = {**written, **more}
             made = await run(accept, written)
         async with self.lock:
@@ -272,6 +293,16 @@ async def async_unload_entry(hass: HomeAssistant, entry: PultEntry) -> bool:
     return True
 
 
+def _picture(value: Any) -> bytes:
+    try:
+        data = base64.b64decode(vol.All(str, vol.Length(max=1_200_000))(value), validate=True)
+    except ValueError as err:
+        raise vol.Invalid("not a picture") from err
+    if not data.startswith(b"\xff\xd8\xff"):
+        raise vol.Invalid("not a JPEG picture")
+    return data
+
+
 def _pult(hass: HomeAssistant) -> Pult:
     entries = hass.config_entries.async_loaded_entries(DOMAIN)
     if not entries:
@@ -310,7 +341,9 @@ def ws_subscribe(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -> N
 @websocket_api.websocket_command(
     {
         vol.Required("type"): "pult/ask",
-        vol.Required("text"): vol.All(str, vol.Length(min=1, max=4000)),
+        vol.Required("text"): vol.All(str, vol.Length(max=4000)),
+        # Three of these stay under the 4 MB that Home Assistant takes in one message.
+        vol.Optional("pictures", default=list): vol.All([_picture], vol.Length(max=3)),
         vol.Optional("page"): str,
         vol.Optional("screen", default=dict): {
             vol.Optional("width"): int,
@@ -325,8 +358,10 @@ def ws_ask(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -> None:
     pult = _pult(hass)
     if pult.task:
         connection.send_error(msg["id"], "busy", "A change is already under way")
+    elif not msg["text"].strip() and not msg["pictures"]:
+        connection.send_error(msg["id"], "empty", "Nothing is asked")
     else:
-        pult.ask(msg["text"], msg.get("page"), msg["screen"])
+        pult.ask(msg["text"], msg.get("page"), msg["screen"], msg["pictures"])
         connection.send_result(msg["id"])
 
 

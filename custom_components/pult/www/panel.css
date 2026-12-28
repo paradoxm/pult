@@ -57,8 +57,14 @@ section header { display: flex; align-items: center; justify-content: space-betw
 .choice { display: flex; gap: 8px; padding: 0 18px 12px; }
 .choice button { flex: 1; border-radius: 8px; border: 1px solid var(--dim); }
 .choice .keep { background: var(--ai); color: var(--bg); border-color: var(--ai); font-weight: 600; }
-form { display: flex; border-top: 1px solid color-mix(in srgb, var(--ai) 45%, var(--bg)); padding: 4px 4px 4px 18px; }
+form { display: flex; border-top: 1px solid color-mix(in srgb, var(--ai) 45%, var(--bg)); padding: 4px; }
 form button { color: var(--ai); }
+.clip { flex: none; padding: 0; display: grid; place-items: center; }
+.clip svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.shots { display: flex; gap: 10px; padding: 0 18px 12px; }
+.shots button { position: relative; padding: 0; width: 84px; height: 60px; border: 1px solid color-mix(in srgb, var(--ai) 45%, var(--bg)); border-radius: 8px; overflow: hidden; }
+.shots img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.shots span { position: absolute; top: 0; right: 0; width: 24px; height: 24px; line-height: 24px; border-radius: 0 0 0 8px; background: var(--bg); color: var(--ai); font-size: 14px; }
 input { flex: 1; min-width: 0; min-height: 48px; font: inherit; color: inherit; background: none; border: 0; padding: 0; }
 input:focus-visible { outline: none; }
 form:focus-within { box-shadow: inset 0 2px var(--ai); }

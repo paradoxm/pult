@@ -22,6 +22,13 @@ export default async (page, panel) => {
   await page.waitForTimeout(1200);
   const lit = await state(bound);
   ok('dragging the arc sets brightness', lit.state === 'on' && Math.abs(lit.attributes.brightness / 2.55 - 57) < 8, JSON.stringify([lit.state, lit.attributes.brightness]));
+  const lamp = light.locator('iframe').contentFrame().locator('svg').first(), ring = () => lamp.evaluate(node => getComputedStyle(node).outlineStyle);
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height * .6);
+  await page.waitForTimeout(300);
+  ok('a press with the mouse leaves no ring', await lamp.evaluate(node => node.matches(':focus')) && await ring() === 'none');
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(700);
+  ok('and the keyboard shows one', await ring() !== 'none');
   await page.screenshot({path: '/tmp/f1.png'});
   await panel.locator('.spark').click();
   const paste = (width, height) => panel.locator('form input:not([type=file])').evaluate(async (node, [width, height]) => {

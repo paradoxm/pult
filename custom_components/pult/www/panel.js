@@ -81,7 +81,7 @@ const anchored = ({pin, at, spot, size: [width, height], offset: [x, y] = [0, 0]
 const frameHtml = (runtime, font, theme, clear) => `<!doctype html><html><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; require-trusted-types-for 'script'; trusted-types default; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:">
 <style id="theme">${themeCss(theme)}</style>
-<style>${font}*{box-sizing:border-box;margin:0}html,body,#root{height:100%;overflow:hidden}
+<style>${font}*{box-sizing:border-box;margin:0}:focus:not(:focus-visible){outline:none}html,body,#root{height:100%;overflow:hidden}
 :root{color-scheme:dark;background:${clear ? 'transparent' : 'var(--bg)'}}body{background:transparent;color:var(--fg);font:500 16px/1.25 var(--font);-webkit-tap-highlight-color:transparent;user-select:none}
 button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;min-width:44px;min-height:44px}
 button:focus-visible{outline:2px solid var(--ai);outline-offset:-2px}svg{display:block;overflow:visible}[hidden]{display:none!important}

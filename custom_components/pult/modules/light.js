@@ -31,8 +31,8 @@ pult.module({
     };
     const draw = () => {
       const {width: w, height: h} = ctx, ok = ctx.light?.ok;
-      const r = Math.min(w / 2 - 20, (h - 24) / 1.25), cx = w / 2, cy = r + 18, value = level();
-      geo = {cx, cy};
+      const r = Math.min(w / 2 - 20, (h - 24) / 1.25), cx = w / 2, cy = r + 18 + Math.max(0, h - 18 - r * 1.5) / 2, value = level();
+      geo = {cx, cy, r};
       const at = (part, radius) => {
         const a = Math.PI * (1.08 - 1.16 * part) ;
         return [cx + radius * Math.cos(a), cy - radius * Math.sin(a)];
@@ -63,6 +63,7 @@ pult.module({
       root.querySelector('.name').textContent = name;
       const read = root.querySelector('.read'), words = !ok || !value || !dims();
       read.classList.toggle('word', words);
+      read.style.bottom = `${Math.max(h * .02, h - cy - r * .5)}px`;
       root.querySelector('.num').style.fontSize = `${Math.min(r * .66, 170)}px`;
       root.querySelector('.num span').textContent = !ok ? ctx.t('no signal', 'нет связи') : !value ? ctx.t('off', 'выкл') : dims() ? value : ctx.t('on', 'вкл');
     };
@@ -77,7 +78,7 @@ pult.module({
       start = [event.clientX, event.clientY];
       const far = Math.hypot(event.clientX - geo.cx, event.clientY - geo.cy);
       root.setPointerCapture(event.pointerId);
-      if (dims() && far > (geo.cy - 18) * .72) { drag = read(event); draw(); }
+      if (dims() && far > geo.r * .72) { drag = read(event); draw(); }
     };
     root.onpointermove = event => { if (drag !== null) { drag = read(event); draw(); } };
     root.onpointerup = event => {

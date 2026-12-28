@@ -11,6 +11,9 @@ const pult = (() => {
   const api = {
     call: (slot, service, data = {}, index = 0) => send({type: 'call', slot, service, data, index}),
     more: (slot, index = 0) => send({type: 'more', slot, index}),
+    // A touch in any frame wakes the panel, so whether it was in this one is only known here.
+    open: id => { if (navigator.userActivation?.isActive !== false) send({type: 'open', id}); },
+    close: () => send({type: 'close'}),
     history: (slot, hours = 24, index = 0) => new Promise(resolve => {
       waiting.set(++asked, resolve);
       send({type: 'history', slot, hours, index, ask: asked});
@@ -67,6 +70,8 @@ const pult = (() => {
     if (data.type === 'answer') { waiting.get(data.ask)?.(data.value); waiting.delete(data.ask); }
   });
   addEventListener('resize', draw);
+  // Keys pressed in a frame never reach the panel by themselves.
+  addEventListener('keydown', event => { if (event.key === 'Escape') send({type: 'close'}); });
 
   return {
     module(definition) {

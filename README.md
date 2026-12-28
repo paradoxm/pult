@@ -14,8 +14,15 @@ lights blue"*. The change appears on the screen, marked as proposed, with two bu
 
 - **A dashboard on the first start.** Pult reads your floors, areas and devices from Home Assistant
   and makes a page for the home and one for each floor.
-- **Nine widgets to begin with**: light, room, climate, graph, reading, switch, music, clock with
-  weather, and alerts for open windows, leaks, smoke and low batteries. The AI draws the rest.
+- **Ten widgets to begin with**: light, room, climate, graph, reading, switch, music, clock with
+  weather, alerts for open windows, leaks, smoke and low batteries, and a button that opens a page or a
+  window. The AI draws the rest.
+- **Anything anywhere.** A widget can flow with the others, stand in a cell you name, sit on top of
+  another widget, or stay at the edge of the screen on every page. *"Put a button over the camera that
+  opens a window with the porch light."*
+- **Windows** that open from a button, or by themselves: *"show the camera when the doorbell rings"*.
+- **Widgets that come and go**: *"show the pump only while it draws more than 2 kW"*.
+- **Tabs** at the top, at the bottom, on the left, or none.
 - **Everything on the page is a module**: one small JavaScript file that you or the AI can change.
 - **Undo.** The last 50 versions are kept.
 - **Editing by hand**, for when moving a widget is quicker than asking.
@@ -88,7 +95,7 @@ Everything of yours is in `config/pult`, apart from the integration, so updates 
 
 | Path | What it is |
 | --- | --- |
-| `current/layout.json` | Pages and widgets |
+| `current/layout.json` | Pages, windows and widgets |
 | `current/theme.json` | Colours, font, line width, glow |
 | `current/modules/*.js` | Your modules. One named like a built-in module replaces it |
 | `history/` | Earlier versions |

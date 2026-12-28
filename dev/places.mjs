@@ -1,0 +1,117 @@
+// Widgets on each other, pinned, conditional, and windows: node shot.mjs out.png 1400 900 places.mjs
+export default async (page, panel) => {
+  const ok = (name, pass, more = '') => console.log(pass ? 'ok  ' : 'FAIL', name, pass ? '' : more);
+  const ws = message => page.evaluate(m => document.querySelector('home-assistant').hass.callWS(m), message);
+  const call = (service, id) => page.evaluate(([s, i]) => document.querySelector('home-assistant').hass.callService('homeassistant', s, {entity_id: i}), [service, id]);
+  const at = id => panel.locator(`[data-id=${id}]`);
+  const tap = id => at(id).frameLocator('iframe').getByRole('button').first().click({timeout: 3000});
+  const wait = (ms = 900) => page.waitForTimeout(ms);
+  const window_ = panel.locator('.window');
+  const start = (await ws({type: 'pult/get'})).current.layout;
+  const light = start.pages[0].widgets[2].bind.light;
+  await call('turn_off', light);
+  const button = (id, place, open, title = '') => ({id, module: 'button', place, options: {open, title}});
+  const layout = structuredClone(start);
+  layout.pages[0].widgets = [
+    ...start.pages[0].widgets.slice(0, 4),
+    button('over', {on: 'w3', at: 'top-right', size: [64, 64]}, 'more'),
+    {id: 'spot', module: 'clock', w: 4, h: 1, place: {x: 9, y: 7}},
+    {id: 'when', module: 'clock', w: 3, h: 1, show: {entity: light, state: 'on'}},
+  ];
+  layout.pages.push({id: 'secret', title: 'Secret', hidden: true, widgets: [{id: 's1', module: 'clock', w: 12, h: 3}]});
+  layout.windows = [
+    {id: 'more', title: 'Ещё', w: 6, widgets: [{id: 'm1', module: 'clock', w: 6, h: 1}, {id: 'm2', module: 'button', w: 3, h: 1, options: {open: 'secret', title: 'Дальше'}}]},
+    {id: 'bell', title: 'Звонок', w: 4, show: {entity: light, state: 'on'}, widgets: [{id: 'b1', module: 'clock', w: 4, h: 1}]},
+  ];
+  layout.pinned = [button('stay', {pin: 'bottom', size: [240, 64]}, 'more', 'Окно')];
+  const save = made => ws({type: 'pult/save', layout: made}).then(() => '', error => error.message);
+  ok('the layout is accepted', !await save(layout), await save(layout));
+  await at('over').waitFor();
+  await wait(1500);
+
+  const host = await at('w3').boundingBox(), over = await at('over').boundingBox();
+  ok('a button sits in the corner of another widget', Math.abs(over.x + over.width - host.x - host.width) < 2 && Math.abs(over.y - host.y) < 2, JSON.stringify([host, over]));
+  const main = await panel.locator('main').boundingBox(), spot = await at('spot').boundingBox();
+  ok('a placed widget stands in its column', Math.abs(spot.x + spot.width - (main.x + main.width - 20)) < 20, JSON.stringify([main, spot]));
+  ok('a condition keeps a widget off the screen', !await at('when').isVisible());
+  ok('a hidden page has no tab', await panel.locator('nav').getByText('Secret').count() === 0);
+  await page.screenshot({path: '/tmp/p1.png'});
+
+  await tap('over'); await wait();
+  ok('the button opens a window', await window_.isVisible() && await at('m1').isVisible());
+  await page.screenshot({path: '/tmp/p2.png'});
+  await page.keyboard.press('Escape'); await wait(400);
+  ok('Escape closes it', !await window_.isVisible());
+  ok('and the focus goes back', await panel.evaluate(node => node.shadowRoot.activeElement?.closest('[data-id=over]') !== null));
+  await tap('stay'); await wait();
+  ok('a pinned button opens it too', await window_.isVisible());
+  await panel.locator('.layer').click({position: {x: 5, y: 5}}); await wait(400);
+  ok('a touch beside it closes it', !await window_.isVisible());
+  await tap('stay'); await wait();
+  await at('m1').frameLocator('iframe').locator('body').click(); await page.keyboard.press('Escape'); await wait(400);
+  ok('Escape works from inside a widget', !await window_.isVisible());
+  await tap('stay'); await wait();
+  ok('the page behind is out of reach', await panel.locator('main').evaluate(node => node.inert));
+  await call('turn_on', light); await wait(1300);
+  ok('a second window comes over the first', await at('b1').isVisible());
+  await call('turn_off', light); await wait(1300);
+  ok('and gives the first one back', await at('m1').isVisible());
+  await tap('m2'); await wait();
+  ok('a button in a window leads to a hidden page', !await window_.isVisible() && await at('s1').isVisible() && await at('stay').isVisible());
+  await panel.locator('nav button').nth(1).click(); await wait();
+
+  const kept = await at('w3').locator(':scope > iframe').elementHandle();
+  await call('turn_on', light); await wait(1500);
+  ok('a window opens by itself', await window_.isVisible() && await at('b1').isVisible());
+  ok('and the widget appears', await at('when').isVisible());
+  ok('while the others are not redrawn', await kept.evaluate(node => node.isConnected));
+  await panel.locator('.window').getByRole('button', {name: 'Закрыть'}).click(); await wait(400);
+  await page.evaluate(([i]) => document.querySelector('home-assistant').hass.callService('light', 'turn_on', {entity_id: i, brightness: 90}), [light]); await wait(1200);
+  ok('closed by hand, it stays closed', !await window_.isVisible());
+  await call('turn_off', light); await wait(1200);
+  await call('turn_on', light); await wait(1200);
+  await call('turn_off', light); await wait(1200);
+  ok('and closes by itself', !await window_.isVisible() && !await at('when').isVisible());
+
+  layout.windows[1].show.stay = 4;
+  await save(layout); await wait();
+  await call('turn_on', light); await wait(700);
+  await call('turn_off', light); await wait(1500);
+  ok('a short signal keeps the window for a while', await window_.isVisible());
+  await wait(4000);
+  ok('and then lets it go', !await window_.isVisible());
+  delete layout.windows[1].show.stay;
+
+  await panel.getByRole('button', {name: 'Правка'}).click(); await wait();
+  ok('editing shows what is hidden', await at('when').isVisible());
+  await at('spot').locator('.pick').click();
+  await at('spot').getByRole('button', {name: 'Влево'}).click(); await wait();
+  await at('w3').locator(':scope > .cover .pick').click({position: {x: 60, y: 200}});
+  await page.screenshot({path: '/tmp/p3.png'});
+  await at('w3').locator(':scope > .cover').getByRole('button', {name: 'Убрать'}).click(); await wait();
+  const edited = (await ws({type: 'pult/get'})).current.layout.pages[0].widgets;
+  ok('a placed widget moves by hand', edited.find(w => w.id === 'spot').place.x === 8);
+  ok('what sat on a removed widget goes with it', !edited.some(w => ['w3', 'over'].includes(w.id)));
+  await panel.getByRole('button', {name: 'Готово'}).click(); await wait(400);
+
+  await page.setViewportSize({width: 390, height: 800});
+  await save(layout); await wait(1500);
+  const wide = await panel.locator('main').evaluate(node => node.scrollWidth - node.clientWidth);
+  ok('a phone has no sideways scroll', wide <= 0, wide);
+  await tap('stay'); await wait();
+  await page.screenshot({path: '/tmp/p4.png'});
+  await page.keyboard.press('Escape'); await wait(300);
+  await page.setViewportSize({width: 1400, height: 900});
+
+  await save({...layout, tabs: 'left', ai: 'left'}); await wait();
+  await page.screenshot({path: '/tmp/p5.png'});
+  await save({...layout, tabs: 'bottom'}); await wait();
+  await page.screenshot({path: '/tmp/p6.png'});
+  await save({...layout, tabs: 'none'}); await wait();
+  await panel.locator('.spark').click(); await wait(400);
+  ok('with no tabs the AI window has the buttons', !await panel.locator('nav').isVisible() && await panel.locator('.tools').getByText('Правка').isVisible());
+  await page.screenshot({path: '/tmp/p7.png'});
+  await panel.locator('.tools').getByText('Secret').click(); await wait();
+  ok('and the pages', await at('s1').isVisible());
+  await save(start);
+};

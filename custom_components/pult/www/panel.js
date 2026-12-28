@@ -16,7 +16,7 @@ const WORDS = {
     proposed: 'proposed', broken: 'This module does not work', fix: 'Ask AI to fix it', stop: 'Stop', send: 'Send',
     thinking: 'Drawing…', noAi: 'Install the AI Agent add-on to change the dashboard by talking',
     noToken: 'AI Agent is found, but has no key. Set api_token in its configuration and restart the add-on',
-    left: 'Earlier', right: 'Later', narrower: 'Narrower', wider: 'Wider', lower: 'Lower', taller: 'Taller',
+    up: 'Up', down: 'Down', toLeft: 'Left', toRight: 'Right', left: 'Earlier', right: 'Later', narrower: 'Narrower', wider: 'Wider', lower: 'Lower', taller: 'Taller',
     remove: 'Remove', sure: 'Do it?', code: 'Code', menu: 'Menu', loading: 'Loading…', failed: 'Could not load the dashboard',
     decide: 'Keep it?'},
   ru: {ai: 'ИИ', close: 'Закрыть', hello: 'Скажите, что изменить: добавить виджет, переставить, перекрасить, нарисовать новый.',
@@ -24,7 +24,7 @@ const WORDS = {
     proposed: 'предложено', broken: 'Модуль не работает', fix: 'Попросить ИИ починить', stop: 'Стоп', send: 'Отправить',
     thinking: 'Рисую…', noAi: 'Чтобы менять дашборд словами, установите аддон AI Agent',
     noToken: 'AI Agent найден, но в нём нет ключа. Задайте api_token в его конфигурации и перезапустите аддон',
-    left: 'Раньше', right: 'Позже', narrower: 'Уже', wider: 'Шире', lower: 'Ниже', taller: 'Выше',
+    up: 'Вверх', down: 'Вниз', toLeft: 'Влево', toRight: 'Вправо', left: 'Раньше', right: 'Позже', narrower: 'Уже', wider: 'Шире', lower: 'Ниже', taller: 'Выше',
     remove: 'Убрать', sure: 'Выполнить?', code: 'Код', menu: 'Меню', loading: 'Загрузка…', failed: 'Не удалось загрузить дашборд',
     decide: 'Оставить?'},
 };
@@ -44,11 +44,29 @@ const el = (tag, props = {}, ...children) => {
 const themeCss = theme =>
   `:root{${Object.entries(theme).map(([key, value]) => `--${key}:${value}`).join(';')}}`;
 
-const frameHtml = (runtime, font, theme) => `<!doctype html><html><head><meta charset="utf-8">
+/** Everything that holds widgets: pages, windows and what stays on screen over all pages. */
+const holders = layout => [...layout.pages, ...layout.windows || [], {widgets: layout.pinned || []}];
+
+/** True or false, or null while the entity cannot say. */
+const met = ({entity, state, above, below}, states) => {
+  const now = states[entity]?.state;
+  if (state !== undefined && [state].flat().includes(now)) return true;
+  if (now === undefined || now === 'unavailable' || now === 'unknown') return null;
+  if (above === undefined && below === undefined) return false;
+  const number = parseFloat(now);
+  return number > (above ?? -Infinity) && number < (below ?? Infinity);
+};
+
+const anchored = (at, [width, height]) => {
+  const side = (low, high, axis) => (at.includes(low) ? `${low}:0` : at.includes(high) ? `${high}:0` : `${low}:0;${high}:0;margin-${axis}:auto`);
+  return `width:${width}px;height:${height}px;${side('top', 'bottom', 'block')};${side('left', 'right', 'inline')}`;
+};
+
+const frameHtml = (runtime, font, theme, clear) => `<!doctype html><html><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:">
 <style id="theme">${themeCss(theme)}</style>
 <style>${font}*{box-sizing:border-box;margin:0}html,body,#root{height:100%;overflow:hidden}
-:root{color-scheme:dark;background:var(--bg)}body{background:transparent;color:var(--fg);font:500 16px/1.25 var(--font);-webkit-tap-highlight-color:transparent;user-select:none}
+:root{color-scheme:dark;background:${clear ? 'transparent' : 'var(--bg)'}}body{background:transparent;color:var(--fg);font:500 16px/1.25 var(--font);-webkit-tap-highlight-color:transparent;user-select:none}
 button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;min-width:44px;min-height:44px}
 button:focus-visible{outline:2px solid var(--ai);outline-offset:-2px}svg{display:block;overflow:visible}[hidden]{display:none!important}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}</style></head>
@@ -56,8 +74,8 @@ button:focus-visible{outline:2px solid var(--ai);outline-offset:-2px}svg{display
 
 /** One module in its frame. It sees and controls the entities it is bound to and no others. */
 class Widget {
-  constructor(panel, spec, source, {locked, proposed}) {
-    Object.assign(this, {panel, spec, source, locked, proposed, sent: null, calls: []});
+  constructor(panel, spec, source, {locked, proposed, clear}) {
+    Object.assign(this, {panel, spec, source, locked, proposed, clear, sent: null, calls: []});
     this.node = el('div', {className: 'widget' + (proposed ? ' proposed' : '')});
     this.node.dataset.id = spec.id;
     this.frame = el('iframe', {title: spec.options?.title || spec.module});
@@ -68,7 +86,7 @@ class Widget {
       if (++loads > 1) this.fail('it tried to open another page');
       else this.post({type: 'module', source});
     };
-    this.frame.srcdoc = frameHtml(panel.runtime, panel.font, panel.view.theme);
+    this.frame.srcdoc = frameHtml(panel.runtime, panel.font, panel.view.theme, clear);
     this.node.append(this.frame);
     if (proposed) this.node.append(el('span', {className: 'tag', textContent: panel.w.proposed}));
   }
@@ -118,6 +136,11 @@ class Widget {
       if (entityId) this.panel.dispatchEvent(new CustomEvent('hass-more-info', {bubbles: true, composed: true, detail: {entityId}}));
     }
     if (data.type === 'call') this.call(data);
+    // Activation passes up from a frame, so a module cannot open anything that nobody touched.
+    if (data.type === 'open' && navigator.userActivation?.isActive !== false && !this.panel.open(data.id)) {
+      this.fail(`there is no page or window "${data.id}"`);
+    }
+    if (data.type === 'close' && this.panel.box.contains(this.node)) this.panel.close();
     if (data.type === 'history' || data.type === 'image') {
       const value = await this[data.type](data).catch(() => (data.type === 'image' ? null : []));
       this.post({type: 'answer', ask: data.ask, value});
@@ -195,6 +218,8 @@ class Widget {
 class PultPanel extends HTMLElement {
   widgets = [];
   page = null;
+  window = null;
+  held = new Map();
 
   set hass(hass) {
     const first = !this._hass;
@@ -203,6 +228,7 @@ class PultPanel extends HTMLElement {
     this.w = WORDS[this.lang];
     if (first) this.start();
     for (const widget of this.widgets) widget.push();
+    this.watch();
   }
 
   get hass() { return this._hass; }
@@ -211,11 +237,18 @@ class PultPanel extends HTMLElement {
   connectedCallback() {
     this.listener = event => this.widgets.find(widget => widget.frame.contentWindow === event.source)?.receive(event.data);
     addEventListener('message', this.listener);
+    this.keys = event => {
+      if (event.key === 'Escape' && (event.target === document.body || event.composedPath().includes(this))) this.close();
+    };
+    addEventListener('keydown', this.keys);
+    this.clock = setInterval(() => this.watch(), 1000);
     if (this._hass && !this.unsubscribe) this.subscribe();
   }
 
   disconnectedCallback() {
     removeEventListener('message', this.listener);
+    removeEventListener('keydown', this.keys);
+    clearInterval(this.clock);
     this.unsubscribe?.then(stop => stop());
     this.unsubscribe = null;
   }
@@ -226,7 +259,8 @@ class PultPanel extends HTMLElement {
     this.themeStyle = el('style');
     this.nav = el('nav');
     this.grid = el('main');
-    root.append(this.themeStyle, this.nav, this.grid, ...this.buildChat());
+    this.stage = el('div', {className: 'stage'}, this.grid, this.buildWindow(), ...this.buildChat());
+    root.append(this.themeStyle, this.nav, this.stage);
     this.grid.textContent = this.w.loading;
     [this.runtime, this.font] = await Promise.all([RUNTIME, FONT]);
     if (!document.getElementById('pult-font')) document.head.append(el('style', {id: 'pult-font', textContent: this.font}));
@@ -260,21 +294,26 @@ class PultPanel extends HTMLElement {
   isProposed(spec) {
     if (!this.data.proposal) return false;
     const {current} = this.data;
-    const before = current.layout.pages.flatMap(page => page.widgets).find(widget => widget.id === spec.id);
+    const before = holders(current.layout).flatMap(holder => holder.widgets).find(widget => widget.id === spec.id);
     return !before || !same({...before, w: 0, h: 0}, {...spec, w: 0, h: 0}) || before.w !== spec.w || before.h !== spec.h
       || this.source(current, spec.module) !== this.source(this.view, spec.module);
   }
 
   draw() {
-    const {pages} = this.view.layout;
-    if (!pages.some(page => page.id === this.page)) this.page = pages[0].id;
+    const {pages, windows = [], pinned = [], tabs = 'top', ai = 'right'} = this.view.layout;
+    if (!pages.some(page => page.id === this.page)) this.page = (pages.find(page => !page.hidden) || pages[0]).id;
+    if (!windows.some(item => item.id === this.window)) this.window = null;
+    Object.assign(this.dataset, {tabs, ai});
     // A change on another page is shown at once: otherwise it looks as if nothing happened.
     const said = this.data.proposal?.note.said;
     // Only what arrives while somebody looks: after a reload the dot on the button is enough.
     if (this.drawn && said && this.shown !== said) {
       this.reveal = true;
-      const touched = page => page.widgets.some(spec => this.isProposed(spec));
-      if (!touched(pages.find(page => page.id === this.page))) this.page = pages.find(touched)?.id ?? this.page;
+      const touched = holder => holder.widgets.some(spec => this.isProposed(spec));
+      const here = touched(pages.find(page => page.id === this.page)) || touched({widgets: pinned});
+      const page = here ? null : pages.find(touched);
+      if (page) this.page = page.id;
+      this.window = here || page ? null : windows.find(touched)?.id ?? this.window;
     }
     this.shown = said;
     this.drawn = true;
@@ -283,6 +322,75 @@ class PultPanel extends HTMLElement {
     this.drawGrid();
     this.drawChat();
     this.showProposed();
+    this.watch();
+  }
+
+  /** Shows a page or a window. False when there is none with this id. */
+  open(id) {
+    const {pages, windows = []} = this.view.layout;
+    const page = pages.some(item => item.id === id);
+    if (!page && !windows.some(item => item.id === id)) return false;
+    if (!page && !this.window) this.from = this.shadowRoot.activeElement;
+    this.window = page ? null : id;
+    this.alone = false;
+    this.under = null;
+    if (page) { this.page = id; this.grid.scrollTop = 0; }
+    this.draw();
+    if (!page) this.shut.focus();
+    return true;
+  }
+
+  close() {
+    if (!this.window) return;
+    const {under, from} = this;
+    const back = under && (!under.alone || this.held.get(`window ${under.id}`)?.on) ? under : null;
+    this.window = back?.id ?? null;
+    this.alone = !!back?.alone;
+    this.under = back?.under;
+    this.draw();
+    if (!this.window) {
+      this.from = null;
+      from?.focus();
+    }
+  }
+
+  /** Whether a condition holds, or held until less than `stay` seconds ago. */
+  holds(key, show) {
+    const {states} = this.hass, was = this.held.get(key) || {on: false};
+    const event = show.entity.startsWith('event.');
+    const stay = (show.stay ?? (event ? 30 : 0)) * 1000;
+    // The state of an event is the moment it last happened.
+    let on = event ? Date.now() - Date.parse(states[show.entity]?.state) < stay : met(show, states);
+    if (on === null) {
+      if (!was.ended) return was.on;
+      on = false;
+    }
+    let ended;
+    if (!on && was.on && !event) {
+      ended = was.ended ?? Date.now();
+      on = Date.now() - ended < stay;
+    }
+    this.held.set(key, {on, ended});
+    return on;
+  }
+
+  /** Shows and hides what has a condition, and opens a window whose condition has just come true. */
+  watch() {
+    if (!this.drawn) return;
+    for (const {node, spec, proposed} of this.widgets) {
+      node.hidden = !!spec.show && !this.holds(spec.id, spec.show) && !proposed && !this.editing;
+    }
+    for (const {id, show} of this.view.layout.windows || []) {
+      const key = `window ${id}`, before = !!this.held.get(key)?.on;
+      const now = !!show && this.holds(key, show);
+      if (now === before) continue;
+      if (now && !this.editing && this.window !== id) {
+        this.under = this.window && {id: this.window, alone: this.alone, under: this.under};
+        this.window = id;
+        this.alone = true;
+        this.draw();
+      } else if (!now && this.window === id && this.alone) this.close();
+    }
   }
 
   /** A new proposal is brought into view, clear of the window that covers a corner. */
@@ -294,12 +402,17 @@ class PultPanel extends HTMLElement {
 
   drawNav() {
     const admin = this.hass.user?.is_admin;
-    this.nav.replaceChildren(
+    const none = admin && this.view.layout.tabs === 'none';
+    this.nav.hidden = none;
+    this.nav.replaceChildren();
+    this.tools.replaceChildren();
+    // With no tabs the way to the menu and to editing is the AI window.
+    (none ? this.tools : this.nav).append(
       el('button', {className: 'menu', textContent: '≡', ariaLabel: this.w.menu,
         onclick: () => this.dispatchEvent(new CustomEvent('hass-toggle-menu', {bubbles: true, composed: true}))}),
-      ...this.view.layout.pages.map(page => el('button', {
+      ...this.view.layout.pages.filter(page => !page.hidden || none).map(page => el('button', {
         className: page.id === this.page ? 'on' : '', textContent: page.title, ariaCurrent: page.id === this.page ? 'page' : null,
-        onclick: () => { this.page = page.id; this.selected = null; this.draw(); },
+        onclick: () => { this.selected = null; this.open(page.id); },
       })),
       el('span', {className: 'gap'}),
       ...(admin && this.data.versions && !this.data.proposal
@@ -310,39 +423,62 @@ class PultPanel extends HTMLElement {
   }
 
   drawGrid() {
-    const page = this.view.layout.pages.find(item => item.id === this.page);
-    const css = themeCss(this.view.theme);
-    const old = new Map(this.widgets.map(widget => [widget.spec.id, widget]));
-    this.widgets = page.widgets.map(spec => {
-      const source = this.source(this.view, spec.module);
-      const proposed = this.isProposed(spec);
-      const was = old.get(spec.id);
-      // Redrawing a frame blinks, so one that is still right is kept and only told the news.
-      if (was && !was.failed && was.source === source && was.proposed === proposed
-        && was.locked === !!this.data.proposal && was.spec.module === spec.module && was.node.isConnected) {
-        was.spec = spec;
-        was.post({type: 'theme', css});
-        was.push(true);
-        return was;
-      }
-      return new Widget(this, spec, source, {locked: !!this.data.proposal, proposed});
-    });
+    const {pages, windows = [], pinned = []} = this.view.layout;
+    const page = pages.find(item => item.id === this.page);
+    const open = windows.find(item => item.id === this.window);
+    const old = this.widgets;
+    this.widgets = [];
+    this.place(page.widgets, this.grid, this.stage, old, 12);
+    this.place(pinned, this.grid, this.stage, old, 12);
+    this.layer.hidden = !open;
+    if (open) {
+      this.windowTitle.textContent = this.box.ariaLabel = open.title;
+      this.box.style.setProperty('--w', open.w ?? 6);
+      this.place(open.widgets, this.windowGrid, this.box, old, open.w ?? 6);
+    }
+    const kept = new Set(this.widgets);
+    for (const widget of old) if (!kept.has(widget)) widget.node.remove();
+    for (const child of [...this.grid.childNodes]) if (child.nodeType === Node.TEXT_NODE) child.remove();
+    this.grid.inert = !!open;
+    for (const {node} of this.widgets) if (node.parentNode === this.stage) node.inert = !!open;
     this.grid.classList.toggle('editing', !!this.editing);
-    // Moving a frame in the document reloads it, so order is told by CSS and nodes stay put.
-    const nodes = new Set(this.widgets.map(widget => widget.node));
-    for (const child of [...this.grid.childNodes]) if (!nodes.has(child)) child.remove();
-    this.widgets.forEach((widget, order) => {
-      const {node, spec} = widget;
-      node.style.cssText = `--w:${spec.w};--h:${spec.h};--p:${spec.w <= 3 ? 2 : 4};order:${order}`;
-      node.classList.toggle('selected', this.selected === spec.id);
-      node.querySelector('.cover')?.remove();
-      if (this.editing) node.append(this.cover(spec, order, page.widgets));
-      if (!node.isConnected) this.grid.append(node);
-    });
   }
 
-  cover(spec, index, list) {
-    const {w} = this;
+  /** Puts the widgets of one holder in a grid, on each other, or on the edge of `edge`. */
+  place(list, grid, edge, old, columns) {
+    const css = themeCss(this.view.theme), locked = !!this.data.proposal, nodes = new Map();
+    // A widget that sits on another needs the other one to be there first.
+    const inTurn = [...list.entries()].sort(([, a], [, b]) => !!a.place?.on - !!b.place?.on);
+    for (const [index, spec] of inTurn) {
+      const {place} = spec, source = this.source(this.view, spec.module), proposed = this.isProposed(spec);
+      const parent = place?.on ? nodes.get(place.on) : place?.pin ? edge : grid;
+      let widget = old.find(({spec: {id}}) => id === spec.id);
+      // Redrawing a frame blinks, so one that is still right is kept and only told the news.
+      if (widget && !widget.failed && widget.source === source && widget.proposed === proposed && widget.locked === locked
+        && widget.spec.module === spec.module && widget.clear === !!place && widget.node.parentNode === parent) {
+        widget.spec = spec;
+        widget.post({type: 'theme', css});
+        widget.push(true);
+      } else widget = new Widget(this, spec, source, {locked, proposed, clear: !!place});
+      this.widgets.push(widget);
+      const {node} = widget;
+      nodes.set(spec.id, node);
+      node.classList.toggle('on', !!place?.on);
+      node.classList.toggle('pin', !!place?.pin);
+      node.classList.toggle('at', !!place?.x);
+      node.dataset.at = place?.pin || '';
+      // Moving a frame in the document reloads it, so order is told by CSS and nodes stay put.
+      node.style.cssText = place?.size ? anchored(place.pin || place.at, place.size)
+        : `--w:${spec.w};--h:${spec.h};--p:${spec.w <= 3 ? 2 : 4};order:${index}${place ? `;--x:${place.x};--y:${place.y}` : ''}`;
+      node.classList.toggle('selected', this.selected === spec.id);
+      node.querySelector(':scope > .cover')?.remove();
+      if (this.editing) node.append(this.cover(spec, index, list, columns));
+      if (!node.isConnected) parent.append(node);
+    }
+  }
+
+  cover(spec, index, list, columns) {
+    const {w} = this, {place} = spec;
     const cover = el('div', {className: 'cover'});
     if (this.selected !== spec.id) {
       cover.append(el('button', {className: 'pick', ariaLabel: spec.options?.title || spec.module,
@@ -351,13 +487,32 @@ class PultPanel extends HTMLElement {
     }
     const act = (sign, label, change, off) => el('button', {textContent: sign, title: label, ariaLabel: label, disabled: off,
       onclick: () => { change(); this.save(); }});
-    const move = by => () => { list.splice(index, 1); list.splice(index + by, 0, spec); };
-    cover.append(
-      act('←', w.left, move(-1), index === 0), act('→', w.right, move(1), index === list.length - 1),
-      act('−', w.narrower, () => spec.w--, spec.w <= 1), act('+', w.wider, () => spec.w++, spec.w >= 12),
-      act('▴', w.lower, () => spec.h--, spec.h <= 1), act('▾', w.taller, () => spec.h++, spec.h >= 12),
-      act('✕', w.remove, () => list.splice(index, 1)));
+    const next = by => { let to = index + by; while (list[to]?.place) to += by; return to; };
+    const move = by => () => { const to = next(by); list.splice(index, 1); list.splice(to, 0, spec); };
+    const drop = () => list.splice(0, list.length, ...list.filter(item => item !== spec && item.place?.on !== spec.id));
+    if (!place) cover.append(act('←', w.left, move(-1), !list[next(-1)]), act('→', w.right, move(1), !list[next(1)]));
+    if (place?.x) {
+      cover.append(
+        act('←', w.toLeft, () => place.x--, place.x <= 1), act('→', w.toRight, () => place.x++, place.x + spec.w > columns),
+        act('↑', w.up, () => place.y--, place.y <= 1), act('↓', w.down, () => place.y++, place.y >= 100));
+    }
+    if (!place?.size) {
+      cover.append(
+        act('−', w.narrower, () => spec.w--, spec.w <= 1), act('+', w.wider, () => spec.w++, spec.w + (place?.x ?? 1) > columns),
+        act('▴', w.lower, () => spec.h--, spec.h <= 1), act('▾', w.taller, () => spec.h++, spec.h >= 12));
+    }
+    cover.append(act('✕', w.remove, drop));
     return cover;
+  }
+
+  buildWindow() {
+    this.windowTitle = el('b');
+    this.shut = el('button', {textContent: '✕', ariaLabel: this.w.close, onclick: () => this.close()});
+    this.windowGrid = el('div', {className: 'grid'});
+    this.box = el('div', {className: 'window', role: 'dialog', ariaModal: 'true'}, el('header', {}, this.windowTitle, this.shut), this.windowGrid);
+    this.layer = el('div', {className: 'layer', hidden: true,
+      onclick: event => { if (event.target === this.layer) this.close(); }}, this.box);
+    return this.layer;
   }
 
   /** The button in the corner and the conversation it opens. Built once, so that a draft is never lost. */
@@ -377,11 +532,12 @@ class PultPanel extends HTMLElement {
       this.input.value = '';
       this.ask(text);
     }}, this.input, this.go);
+    this.tools = el('div', {className: 'tools'});
     this.chat = el('section', {role: 'dialog', ariaLabel: w.ai, hidden: true, onkeydown: event => {
-      if (event.key === 'Escape') { this.openChat(false); this.spark.focus(); }
+      if (event.key === 'Escape') { event.stopPropagation(); this.openChat(false); this.spark.focus(); }
     }}, el('header', {}, el('b', {textContent: w.ai}),
       el('button', {textContent: '✕', ariaLabel: w.close, onclick: () => { this.openChat(false); this.spark.focus(); }})),
-    this.log, this.choice, this.form);
+    this.tools, this.log, this.choice, this.form);
     return [this.chat, this.spark];
   }
 
@@ -437,7 +593,13 @@ class PultPanel extends HTMLElement {
 
   ask(text) { this.openChat(true); return this.send({type: 'pult/ask', text, page: this.page}); }
   decide(what) { return this.send({type: 'pult/decide', what}); }
-  save() { this.drawGrid(); return this.send({type: 'pult/save', layout: this.view.layout}); }
+  async save() {
+    this.drawGrid();
+    this.watch();
+    await this.send({type: 'pult/save', layout: this.view.layout});
+    // A refused change must not stay in memory and spoil the next one.
+    if (this.failure) this.load();
+  }
 }
 
 customElements.define('pult-panel', PultPanel);

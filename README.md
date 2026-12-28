@@ -107,8 +107,12 @@ How to write a module: [GUIDE.md](custom_components/pult/GUIDE.md). It is the sa
 ```sh
 uvx pytest tests     # the files of a dashboard
 dev/run.sh           # a throwaway Home Assistant with demo devices and a stand-in AI, needs Docker
-dev/check_addon.sh    # finding the AI Agent add-on, needs Docker
+dev/check_addon.sh   # finding the AI Agent add-on, needs Docker
 ```
+
+With the throwaway home running, `dev/flows.mjs`, `dev/places.mjs` and `dev/frames.mjs` try the dashboard in
+a browser (`node shot.mjs out.png 1400 900 places.mjs`), and `dev/check_server.py` tries what the server
+promises. Start the home afresh before each. GitHub runs them all for every pull request.
 
 It opens on `http://127.0.0.1:8124`, user `test`, password `test-only`.
 

@@ -25,4 +25,27 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: pipx run pytest tests
+      - run: cp custom_components/pult/www/panel.js "$RUNNER_TEMP/panel.mjs" && node --check "$RUNNER_TEMP/panel.mjs"
       - run: for file in custom_components/pult/modules/*.js custom_components/pult/www/runtime.js; do node --check "$file" || exit 1; done
+
+  home:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        check:
+          - node shot.mjs out.png 1280 800 flows.mjs
+          - node shot.mjs out.png 1400 900 places.mjs
+          - node shot.mjs out.png 1200 800 frames.mjs
+          - uv run --with aiohttp python check_server.py
+          - ./check_addon.sh
+    defaults:
+      run:
+        working-directory: dev
+    steps:
+      - uses: actions/checkout@v7
+      - run: pipx install uv && npm install --prefix /tmp/pw playwright-core
+      - run: ./run.sh
+      - run: ${{ matrix.check }}

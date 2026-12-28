@@ -12,7 +12,7 @@ from custom_components.pult import Pult, addon, config_flow  # noqa: E402
 
 
 async def main() -> None:
-    hass = Fake(config=Fake(components={"hassio"}, path=lambda name: "/tmp/" + name))
+    hass = Fake(config=Fake(components={"hassio"}, path=lambda name: "/tmp/" + name), data={})
     client = Fake(addons=Fake(list=AsyncMock(), addon_info=AsyncMock()))
     with patch("homeassistant.components.hassio.get_supervisor_client", return_value=client):
         client.addons.list.return_value = [Fake(slug="core_mosquitto")]

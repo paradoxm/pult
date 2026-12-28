@@ -1,0 +1,60 @@
+// What a module can and cannot do from its frame: node shot.mjs out.png 1200 800 frames.mjs
+import dgram from 'node:dgram';
+export default async (page, panel) => {
+  const ok = (name, pass, more = '') => console.log(pass ? 'ok  ' : 'FAIL', name, pass ? '' : JSON.stringify(more));
+  let packets = 0;
+  const server = dgram.createSocket('udp4');
+  server.on('message', () => packets++);
+  await new Promise(done => server.bind(34780, '127.0.0.1', done));
+  const seen = await panel.evaluate(async panel => {
+    const Widget = panel.widgets[0].constructor, states = {}, calls = [];
+    const add = (id, state, attributes = {}) => { states[id] = {entity_id: id, state, attributes, last_changed: new Date().toISOString()}; };
+    add('light.a', 'on'); add('light.c', 'on');
+    add('light.plain', 'on', {supported_color_modes: ['onoff']});
+    add('sensor.when', '2026-12-28T10:00:00+00:00', {device_class: 'timestamp'});
+    add('sensor.ip', '10.10.2.20'); add('sensor.empty', ''); add('sensor.number', '21.5');
+    const hass = {states, callService: async (domain, service, data, target) => { calls.push([service, target.entity_id]); }};
+    const {runtime, font, view, w, data} = panel;
+    const stand = {hass, runtime, font, view, w, data, lang: 'ru'};
+    const frames = [];
+    const make = (bind, source) => {
+      const widget = new Widget(stand, {id: 'x', module: 'x', bind}, source, {proposed: false, clear: false});
+      widget.said = [];
+      const listener = event => {
+        if (event.source !== widget.frame.contentWindow) return;
+        if (event.data.type === 'said') widget.said.push(event.data.text); else widget.receive(event.data);
+      };
+      addEventListener('message', listener);
+      widget.node.style.cssText = 'position:fixed;inset:0 auto auto 0;width:300px;height:200px';
+      document.body.append(widget.node);
+      frames.push([widget, listener]);
+      return widget;
+    };
+    const run = body => `pult.module({slots: {l: {many: true}}, setup(root, api) { const say = text => parent.postMessage({type: 'said', text: String(text)}, '*'); let done; return ctx => { if (done) return; done = true; ${body} }; }});`;
+    const call = `new RTCPeerConnection({iceServers: [{urls: 'stun:127.0.0.1:34780'}]})`;
+    const dial = `const c = ${call}; c.createDataChannel('x'); c.createOffer().then(o => c.setLocalDescription(o));`;
+    make({l: ['light.gone', 'light.a', 'light.c']}, run(`api.call('l', 'toggle', {}, ctx.l.findIndex(item => item.id === 'light.a'));`));
+    const direct = make({}, run(`try { ${dial} say('made'); } catch (error) { say(error.name); }`));
+    const nested = [
+      `const f = document.createElement('iframe'); f.srcdoc = html; root.append(f);`,
+      `const f = document.createElement('iframe'); f.setAttribute('srcdoc', html); root.append(f);`,
+      `root.innerHTML = '<iframe srcdoc="' + html + '"></iframe>';`,
+      `const f = document.createElement('iframe'); root.append(f); new f.contentWindow.RTCPeerConnection(); `,
+    ].map(way => make({}, run(`const html = ${JSON.stringify(`<script>${dial.replaceAll('"', "'")}</script>`)}; try { ${way} say('made'); } catch (error) { say('stopped'); }`)));
+    const lamp = make({light: 'light.plain'}, data.builtin.light.replace('svg.onkeydown = ', 'setTimeout(() => { svg.onkeydown({key: "ArrowUp"}); svg.onkeydown({key: "ArrowDown"}); }, 900); svg.onkeydown = '));
+    await new Promise(done => setTimeout(done, 4000));
+    const result = {
+      calls, direct: direct.said, nested: nested.map(widget => widget.said.join()), lamp: lamp.failed,
+      numbers: ['when', 'ip', 'empty', 'number'].map(id => lamp.entity(`sensor.${id}`).num),
+    };
+    for (const [widget, listener] of frames) { removeEventListener('message', listener); widget.node.remove(); }
+    return result;
+  });
+  server.close();
+  ok('a command goes to the entity that was touched', seen.calls.some(call => call.join() === 'toggle,light.a') && !seen.calls.some(call => call[1] === 'light.gone'), seen.calls);
+  ok('up and down on a plain lamp are on and off', seen.calls.filter(call => call[1] === 'light.plain').map(call => call[0]).join() === 'turn_on,turn_off', seen);
+  ok('a module cannot make a call', seen.direct.join() === 'ReferenceError', seen.direct);
+  ok('nor from a frame of its own', seen.nested.every(said => said === 'stopped'), seen.nested);
+  ok('nothing left the browser', packets === 0, packets);
+  ok('only a number is a number', JSON.stringify(seen.numbers) === '[null,null,null,21.5]', seen.numbers);
+};

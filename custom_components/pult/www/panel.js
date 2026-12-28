@@ -18,7 +18,7 @@ const WORDS = {
     noToken: 'AI Agent is found, but has no key. Set api_token in its configuration and restart the add-on',
     up: 'Up', down: 'Down', toLeft: 'Left', toRight: 'Right', left: 'Earlier', right: 'Later', narrower: 'Narrower', wider: 'Wider', lower: 'Lower', taller: 'Taller',
     remove: 'Remove', sure: 'Do it?', code: 'Code', menu: 'Menu', loading: 'Loading…', failed: 'Could not load the dashboard',
-    decide: 'Keep it?'},
+    decide: 'Keep it?', stale: 'The dashboard was changed on another screen. Here is the new one, try again'},
   ru: {ai: 'Агент ИИ', close: 'Закрыть', hello: 'Скажите, что изменить: добавить виджет, переставить, перекрасить, нарисовать новый.',
     events: {keep: 'Оставлено', revert: 'Возвращено как было', undo: 'Отменено', stop: 'Остановлено'}, ask: 'Что изменить?', keep: 'Оставить', revert: 'Вернуть', undo: 'Отменить', edit: 'Правка', done: 'Готово',
     proposed: 'предложено', broken: 'Модуль не работает', fix: 'Попросить ИИ починить', stop: 'Стоп', send: 'Отправить',
@@ -26,13 +26,14 @@ const WORDS = {
     noToken: 'AI Agent найден, но в нём нет ключа. Задайте api_token в его конфигурации и перезапустите аддон',
     up: 'Вверх', down: 'Вниз', toLeft: 'Влево', toRight: 'Вправо', left: 'Раньше', right: 'Позже', narrower: 'Уже', wider: 'Шире', lower: 'Ниже', taller: 'Выше',
     remove: 'Убрать', sure: 'Выполнить?', code: 'Код', menu: 'Меню', loading: 'Загрузка…', failed: 'Не удалось загрузить дашборд',
-    decide: 'Оставить?'},
+    decide: 'Оставить?', stale: 'Дашборд изменили на другом экране. Теперь показан свежий, повторите правку'},
 };
 
 const SPARK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 3c.7 5 2.500 7.300 8 8-5.500.7-7.300 3-8 8-.7-5-2.500-7.300-8-8 5.500-.7 7.300-3 8-8zM19 15c.3 2 1 2.700 3 3-2 .3-2.700 1-3 3-.3-2-1-2.700-3-3 2-.3 2.700-1 3-3z"/></svg>';
 
 // A door must not open because a widget has a bug: these ask the person each time.
 const CONFIRM = new Set(['lock', 'alarm_control_panel', 'cover', 'valve', 'lawn_mower', 'siren']);
+const numeric = text => (String(text).trim() ? Number(text) : NaN);
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 const el = (tag, props = {}, ...children) => {
@@ -53,7 +54,7 @@ const met = ({entity, state, above, below}, states) => {
   if (state !== undefined && [state].flat().includes(now)) return true;
   if (now === undefined || now === 'unavailable' || now === 'unknown') return null;
   if (above === undefined && below === undefined) return false;
-  const number = parseFloat(now);
+  const number = numeric(now);
   return number > (above ?? -Infinity) && number < (below ?? Infinity);
 };
 
@@ -63,7 +64,7 @@ const anchored = (at, [width, height]) => {
 };
 
 const frameHtml = (runtime, font, theme, clear) => `<!doctype html><html><head><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; require-trusted-types-for 'script'; trusted-types default; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:">
 <style id="theme">${themeCss(theme)}</style>
 <style>${font}*{box-sizing:border-box;margin:0}html,body,#root{height:100%;overflow:hidden}
 :root{color-scheme:dark;background:${clear ? 'transparent' : 'var(--bg)'}}body{background:transparent;color:var(--fg);font:500 16px/1.25 var(--font);-webkit-tap-highlight-color:transparent;user-select:none}
@@ -72,10 +73,13 @@ button:focus-visible{outline:2px solid var(--ai);outline-offset:-2px}svg{display
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}</style></head>
 <body><div id="root"></div><script>${runtime}</script></body></html>`;
 
+// It keeps its place in a list: a module names an entity by its number there.
+const missing = id => ({id, name: id, state: 'unavailable', num: null, on: false, ok: false, unit: '', attr: {}, picture: false, changed: null});
+
 /** One module in its frame. It sees and controls the entities it is bound to and no others. */
 class Widget {
-  constructor(panel, spec, source, {locked, proposed, clear}) {
-    Object.assign(this, {panel, spec, source, locked, proposed, clear, sent: null, calls: []});
+  constructor(panel, spec, source, {proposed, clear}) {
+    Object.assign(this, {panel, spec, source, proposed, clear, sent: null, calls: []});
     this.node = el('div', {className: 'widget' + (proposed ? ' proposed' : '')});
     this.node.dataset.id = spec.id;
     this.frame = el('iframe', {title: spec.options?.title || spec.module});
@@ -99,7 +103,7 @@ class Widget {
   entity(id) {
     const state = this.panel.hass.states[id];
     if (!state) return null;
-    const num = parseFloat(state.state);
+    const num = numeric(state.state);
     // Both carry a key to the picture, and a module has no use for it: it asks the panel instead.
     const {access_token, entity_picture, ...attr} = state.attributes;
     return {
@@ -121,7 +125,7 @@ class Widget {
     this.sent = now;
     const slots = {};
     for (const [slot, bound] of Object.entries(this.spec.bind || {})) {
-      slots[slot] = Array.isArray(bound) ? bound.map(id => this.entity(id)).filter(Boolean) : this.entity(bound);
+      slots[slot] = Array.isArray(bound) ? bound.map(id => this.entity(id) || missing(id)) : this.entity(bound);
     }
     this.post({type: 'state', slots, options: this.spec.options || {}, lang: this.panel.lang});
   }
@@ -150,7 +154,7 @@ class Widget {
   async call({slot, service, data, index}) {
     const id = this.bound(slot, index);
     // A proposed module is only looked at until somebody keeps it.
-    if (this.locked || !id || !/^[a-z_]+$/.test(service)) return;
+    if (this.proposed || !id || !/^[a-z_]+$/.test(service)) return;
     const now = Date.now();
     this.calls = this.calls.filter(at => now - at < 10000);
     if (this.calls.length >= 20) return;
@@ -182,6 +186,7 @@ class Widget {
     const size = Math.min(1, 1280 / full.width);
     const canvas = el('canvas', {width: full.width * size, height: full.height * size});
     canvas.getContext('2d').drawImage(full, 0, 0, canvas.width, canvas.height);
+    full.close();
     return canvas.toDataURL('image/jpeg', .8);
   }
 
@@ -195,7 +200,7 @@ class Widget {
       significant_changes_only: false, start_time: new Date(Date.now() - span * 3600e3).toISOString(),
     });
     const points = (answer[id] || [])
-      .map(row => [(row.lu ?? row.lc) * 1000, attribute ? row.a?.[attribute] : parseFloat(row.s)])
+      .map(row => [(row.lu ?? row.lc) * 1000, attribute ? row.a?.[attribute] : numeric(row.s)])
       .filter(([, value]) => Number.isFinite(value));
     const step = Math.ceil(points.length / 240);
     return step > 1 ? points.filter((_, i) => i % step === 0 || i === points.length - 1) : points;
@@ -220,6 +225,9 @@ class PultPanel extends HTMLElement {
   page = null;
   window = null;
   held = new Map();
+  saves = 0;
+  saving = Promise.resolve();
+  again = () => this.load();
 
   set hass(hass) {
     const first = !this._hass;
@@ -249,6 +257,7 @@ class PultPanel extends HTMLElement {
     removeEventListener('message', this.listener);
     removeEventListener('keydown', this.keys);
     clearInterval(this.clock);
+    this._hass?.connection.removeEventListener('ready', this.again);
     this.unsubscribe?.then(stop => stop());
     this.unsubscribe = null;
   }
@@ -269,6 +278,8 @@ class PultPanel extends HTMLElement {
   }
 
   subscribe() {
+    // After a lost connection nobody tells what was missed.
+    this.hass.connection.addEventListener('ready', this.again);
     this.unsubscribe = this.hass.connection.subscribeMessage(event => {
       if (event.type === 'changed') this.load();
       if (event.type === 'progress') { this.data.said = event.text; this.drawChat(); }
@@ -277,9 +288,15 @@ class PultPanel extends HTMLElement {
   }
 
   async load() {
+    // While edits are on their way the answer would be older than the screen.
+    if (this.saves) return;
+    const turn = this.turn = (this.turn || 0) + 1;
     try {
-      this.data = await this.hass.callWS({type: 'pult/get'});
+      const data = await this.hass.callWS({type: 'pult/get'});
+      if (this.saves || turn !== this.turn) return;
+      this.data = data;
     } catch (error) {
+      if (this.saves || turn !== this.turn) return;
       this.grid.textContent = `${this.w.failed}: ${error.message}`;
       return;
     }
@@ -446,7 +463,7 @@ class PultPanel extends HTMLElement {
 
   /** Puts the widgets of one holder in a grid, on each other, or on the edge of `edge`. */
   place(list, grid, edge, old, columns) {
-    const css = themeCss(this.view.theme), locked = !!this.data.proposal, nodes = new Map();
+    const css = themeCss(this.view.theme), nodes = new Map();
     // A widget that sits on another needs the other one to be there first.
     const inTurn = [...list.entries()].sort(([, a], [, b]) => !!a.place?.on - !!b.place?.on);
     for (const [index, spec] of inTurn) {
@@ -454,12 +471,12 @@ class PultPanel extends HTMLElement {
       const parent = place?.on ? nodes.get(place.on) : place?.pin ? edge : grid;
       let widget = old.find(({spec: {id}}) => id === spec.id);
       // Redrawing a frame blinks, so one that is still right is kept and only told the news.
-      if (widget && !widget.failed && widget.source === source && widget.proposed === proposed && widget.locked === locked
+      if (widget && !widget.failed && widget.source === source && widget.proposed === proposed
         && widget.spec.module === spec.module && widget.clear === !!place && widget.node.parentNode === parent) {
         widget.spec = spec;
         widget.post({type: 'theme', css});
         widget.push(true);
-      } else widget = new Widget(this, spec, source, {locked, proposed, clear: !!place});
+      } else widget = new Widget(this, spec, source, {proposed, clear: !!place});
       this.widgets.push(widget);
       const {node} = widget;
       nodes.set(spec.id, node);
@@ -584,9 +601,9 @@ class PultPanel extends HTMLElement {
   async send(message) {
     this.failure = '';
     try {
-      await this.hass.callWS(message);
+      return await this.hass.callWS(message);
     } catch (error) {
-      this.failure = error.message;
+      this.failure = error.code === 'stale' ? this.w.stale : error.message;
       this.openChat(true);
     }
   }
@@ -596,9 +613,16 @@ class PultPanel extends HTMLElement {
   async save() {
     this.drawGrid();
     this.watch();
-    await this.send({type: 'pult/save', layout: this.view.layout});
-    // A refused change must not stay in memory and spoil the next one.
-    if (this.failure) this.load();
+    const layout = structuredClone(this.view.layout);
+    this.saves++;
+    // One after another: each stands on the revision the one before it made.
+    this.saving = this.saving.then(async () => {
+      const saved = await this.send({type: 'pult/save', layout, base: this.data.revision});
+      if (saved) this.data.revision = saved.revision;
+      this.saves--;
+      this.load();
+    });
+    await this.saving;
   }
 }
 

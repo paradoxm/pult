@@ -5,7 +5,9 @@ Nothing here lives in the integration's own folder, which an update replaces.
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 import re
 import shutil
 from pathlib import Path
@@ -219,7 +221,19 @@ def _read(folder: Path) -> dict[str, Any]:
     }
 
 
-def _write(folder: Path, dashboard: dict[str, Any]) -> None:
+def revision(dashboard: dict[str, Any]) -> str:
+    """The same for the same dashboard, so that an edit of an older one can be told apart."""
+    return hashlib.sha256(json.dumps(dashboard, sort_keys=True).encode()).hexdigest()[:16]
+
+
+def _put(path: Path, text: str) -> None:
+    with path.open("w", encoding="utf-8") as file:
+        file.write(text)
+        file.flush()
+        os.fsync(file.fileno())
+
+
+def _write(folder: Path, dashboard: dict[str, Any], note: dict[str, Any] | None = None) -> None:
     """Beside the target first, so that a power cut leaves the old one or the new one."""
     fresh = folder.with_name(folder.name + ".new")
     old = folder.with_name(folder.name + ".old")
@@ -227,9 +241,11 @@ def _write(folder: Path, dashboard: dict[str, Any]) -> None:
     (fresh / "modules").mkdir(parents=True)
     for key in ("layout", "theme"):
         text = json.dumps(dashboard[key], ensure_ascii=False, indent=2)
-        (fresh / f"{key}.json").write_text(text + "\n", "utf-8")
+        _put(fresh / f"{key}.json", text + "\n")
     for name, source in dashboard["modules"].items():
-        (fresh / "modules" / f"{name}.js").write_text(source, "utf-8")
+        _put(fresh / "modules" / f"{name}.js", source)
+    if note is not None:
+        _put(fresh / "note.json", json.dumps(note, ensure_ascii=False))
     shutil.rmtree(old, ignore_errors=True)
     if folder.exists():
         folder.rename(old)
@@ -264,7 +280,7 @@ class Workspace:
         return _read(self.current)
 
     def load_proposal(self) -> dict[str, Any] | None:
-        if not (self.proposal / "layout.json").is_file():
+        if not (self.proposal / "note.json").is_file():
             return None
         proposal = _read(self.proposal)
         proposal["note"] = json.loads((self.proposal / "note.json").read_text("utf-8"))
@@ -283,11 +299,14 @@ class Workspace:
         check_layout(dashboard["layout"], names, entities, "button" in dashboard["modules"])
 
     def propose(self, dashboard: dict[str, Any], note: dict[str, Any]) -> None:
-        _write(self.proposal, dashboard)
-        (self.proposal / "note.json").write_text(json.dumps(note, ensure_ascii=False), "utf-8")
+        _write(self.proposal, dashboard, note)
 
     def drop_proposal(self) -> None:
-        shutil.rmtree(self.proposal, ignore_errors=True)
+        gone = self.proposal.with_name("proposal.old")
+        shutil.rmtree(gone, ignore_errors=True)
+        if self.proposal.exists():
+            self.proposal.rename(gone)
+        shutil.rmtree(gone, ignore_errors=True)
 
     def save(self, dashboard: dict[str, Any]) -> None:
         """Make it the dashboard and keep the one it replaces."""

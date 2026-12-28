@@ -68,7 +68,8 @@ pult.module({
 ```
 
 - `ctx.<slot>` is `{id, name, state, num, on, ok, unit, attr, picture, changed}`, or a list of them for `many`.
-  `ok` is false when the entity is unavailable, `num` is the state as a number or null.
+  `ok` is false when the entity is unavailable, `num` is the state as a number or null. In a list an entity
+  that is gone keeps its place with `ok` false, so the position in the list is the `index` for `api`.
 - `ctx`: also `width`, `height` in pixels, `options`, `lang`, `t(en, ru)`, `fmt(number, digits)`.
 - `api.call(slot, service, data, index)` calls a service of that entity's own domain on it alone.
   `api.history(slot, hours, index)` gives a promise of `[[milliseconds, number], …]`.

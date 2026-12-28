@@ -30,7 +30,11 @@ export default async (page, panel) => {
   await page.screenshot({path: '/tmp/f2.png'});
   await panel.locator('[data-id=w3] iframe').click({position: {x: 100, y: 200}, timeout: 4000});
   await page.waitForTimeout(600);
-  ok('a proposed dashboard still controls nothing', (await state(bound)).state === 'on');
+  ok('while a change waits, the other widgets still work', (await state(bound)).state === 'off');
+  await ask('narrow the light');
+  await panel.locator('[data-id=w3] > iframe').click({position: {x: 100, y: 200}, timeout: 4000});
+  await page.waitForTimeout(600);
+  ok('and a proposed one controls nothing', (await state(bound)).state === 'off');
   await page.reload();
   await panel.locator('.spark.waiting').waitFor();
   ok('after a reload the window is closed and the button says a decision waits', !await panel.locator('section').isVisible());
@@ -87,6 +91,14 @@ export default async (page, panel) => {
   await page.screenshot({path: '/tmp/f4.png'});
   data = await get();
   ok('editing by hand moves a widget', data.current.layout.pages[0].widgets[3].id === 'w3', ids(data.current));
+  const height = data.current.layout.pages[0].widgets[3].h;
+  const lower = panel.getByRole('button', {name: 'Ниже'});
+  await Promise.all([lower.click(), lower.click().catch(() => {})]);
+  await lower.click();
+  await page.waitForTimeout(1500);
+  data = await get();
+  ok('quick touches all count', data.current.layout.pages[0].widgets[3].h === height - 3, [height, data.current.layout.pages[0].widgets[3].h].join());
+  for (let step = 0; step < 3; step++) { await press('Отменить'); }
   await press('Готово');
   await press('Отменить');
   ok('and can be undone', ids((await get()).current) === before);

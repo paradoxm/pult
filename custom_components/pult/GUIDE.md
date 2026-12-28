@@ -21,6 +21,8 @@ user wants more than a flowing page, also `windows`, `pinned`, `tabs`, `ai` and 
 - `{"pin": "bottom", "size": [320, 64]}`: at the edge of the screen while the page scrolls under it. In the
   top-level list `pinned` such widgets stay over every page; in a page's list, over that page. Not in a window.
 - `at` and `pin` are `top-left top top-right left center right bottom-left bottom bottom-right`.
+- `"offset": [-72, 0]` beside `size` moves it that many pixels right and down from its anchor (negative: left
+  and up): the second button of a corner, a lamp on its spot of a plan.
 - A widget with `place` has a transparent background, so a small module works over a picture as it is.
 
 **Windows** open over the page: `"windows": [{"id", "title", "w", "widgets", "show"}]`.
@@ -38,6 +40,21 @@ user wants more than a flowing page, also `windows`, `pinned`, `tabs`, `ai` and 
 until it is true. `state` is a text or a list of them; for numbers use `above` and `below`.
 `"stay": 30` keeps it for that many seconds after the condition ends: give it to anything short, such as a
 doorbell or motion. An `event.` entity needs no `state`: it holds for `stay` seconds (30) after it happens.
+
+**A picture under it.** `"behind": {"camera": "camera.x"}` in a widget or a page is live video of a camera;
+`{"image": "/local/plan.svg"}` is a picture the user has put into the folder `config/www`. `fit` is `cover`,
+`contain` or `fill`, the last for a camera that comes squeezed. The module draws over it on a transparent ground, with a
+dark fade under its words; the module `picture` shows nothing but a title, and opens the entity of its
+optional slot `it` when touched. For a live camera use this, not `api.image`; several live cameras on one page
+are heavy for a tablet, `api.image` does for the small ones.
+
+For a plan of the home put the image with `"fit": "fill"` behind one large `picture`, of `w` and `h` close to its
+proportions, and the lamps on it with `{"on": "plan", "spot": [35, 60], "size": [64, 64]}`: `spot`, in place of
+`at`, is the middle of the small widget in percent of the large one, so it keeps its room on every screen. You
+cannot see the image: ask where things are, or say that the places are a guess.
+
+**Phone and tablet.** On a phone (up to 700 px wide) everything flows in 4 columns. `"screen": "phone"` or
+`"wide"` in a widget or a page shows it only there: a short page for the phone, a large one for the wall.
 
 **The frame.** `"tabs"`: `top` (as it is without it), `bottom`, `left` or `none`. `"ai"`: the corner of the AI
 button, `right` or `left`.

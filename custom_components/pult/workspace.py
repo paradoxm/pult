@@ -19,6 +19,8 @@ MAX_MODULE_BYTES = 64 * 1024
 MAX_STYLE_BYTES = 8 * 1024
 MAX_WIDGETS = 200
 KEEP_VERSIONS = 50
+PICTURE = re.compile(r"/local/[\w./ -]{1,200}\.(svg|png|jpe?g|webp|avif|gif)", re.IGNORECASE)
+FITS = ("cover", "contain", "fill")
 TABS = ("top", "bottom", "left", "none")
 ANCHORS = (
     *("top-left", "top", "top-right"),
@@ -40,6 +42,10 @@ class InvalidDashboard(Exception):
     """The files do not make a dashboard. The message is written for the AI and the user."""
 
 
+def _number(value: Any) -> bool:
+    return isinstance(value, int | float) and not isinstance(value, bool)
+
+
 def _need(ok: Any, message: str) -> None:
     if not ok:
         raise InvalidDashboard(message)
@@ -51,11 +57,15 @@ def _int(value: Any, low: int, high: int) -> bool:
 
 FIELDS = {
     "the dashboard": {"pages", "windows", "pinned", "tabs", "ai"},
-    "a page": {"id", "title", "hidden", "widgets"},
+    "a page": {"id", "title", "hidden", "screen", "behind", "widgets"},
     "a window": {"id", "title", "w", "show", "widgets"},
-    "a widget": {"id", "module", "w", "h", "bind", "options", "place", "show", "look"},
-    "`place`": {"x", "y", "on", "at", "pin", "size"},
+    "a widget": {
+        *("id", "module", "w", "h", "bind", "options"),
+        *("place", "show", "look", "screen", "behind"),
+    },
+    "`place`": {"x", "y", "on", "at", "pin", "size", "offset", "spot"},
     "`show`": {"entity", "state", "above", "below", "stay"},
+    "`behind`": {"camera", "image", "fit"},
 }
 
 
@@ -72,11 +82,13 @@ def check_fields(layout: dict[str, Any]) -> None:
     for what, holders in (("a page", layout["pages"]), ("a window", windows)):
         for holder in holders:
             _only(holder, what)
+            _only(holder.get("behind"), "`behind`")
             _only(holder.get("show"), "`show`")
     for holder in (*layout["pages"], *windows, {"widgets": pinned}):
         for widget in holder["widgets"]:
             _only(widget, "a widget")
             _only(widget.get("place"), "`place`")
+            _only(widget.get("behind"), "`behind`")
             _only(widget.get("show"), "`show`")
 
 
@@ -106,11 +118,27 @@ def _check_show(show: Any, entities: set[str] | None, where: str) -> None:
         f"{where}: `show.state` must be text or a list of texts",
     )
     for key in ("above", "below"):
-        number = show.get(key, 0)
+        _need(_number(show.get(key, 0)), f"{where}: `show.{key}` must be a number")
+
+
+def _check_common(item: dict[str, Any], entities: set[str] | None, where: str) -> None:
+    """What a page and a widget share: the screens they are for and the picture under them."""
+    _need(item.get("screen", "phone") in ("phone", "wide"), f"{where}: `screen` must be phone or wide")
+    if "behind" not in item:
+        return
+    behind = item["behind"]
+    _need(isinstance(behind, dict), f"{where}: `behind` must be an object")
+    _need(("camera" in behind) != ("image" in behind), f"{where}: `behind` needs `camera` or `image`")
+    if "camera" in behind:
+        _check_entity(behind["camera"], entities, f"{where}, `behind`")
+        _need(behind["camera"].startswith("camera."), f"{where}: `behind.camera` must be a camera")
+    else:
+        image = behind["image"]
         _need(
-            isinstance(number, int | float) and not isinstance(number, bool),
-            f"{where}: `show.{key}` must be a number",
+            isinstance(image, str) and PICTURE.fullmatch(image) and ".." not in image,
+            f"{where}: `behind.image` must be a picture in /local/, the folder config/www",
         )
+    _need(behind.get("fit", "cover") in FITS, f"{where}: `behind.fit` must be one of {', '.join(FITS)}")
 
 
 def _check_place(place: Any, where: str) -> None:
@@ -122,11 +150,24 @@ def _check_place(place: Any, where: str) -> None:
         _need(_int(place.get("y"), 1, 100), f"{where}: `place.y` must be 1–100")
         return
     anchor = place["pin"] if "pin" in kinds else place.get("at")
+    if "spot" in place:
+        spot = place["spot"]
+        _need("on" in kinds and "at" not in place, f"{where}: `place.spot` goes with `on`, in place of `at`")
+        _need(
+            isinstance(spot, list) and len(spot) == 2 and all(_number(i) and 0 <= i <= 100 for i in spot),
+            f"{where}: `place.spot` must be [across, down] in percent",
+        )
+        anchor = "center"
     _need(anchor in ANCHORS, f"{where}: {anchor!r} is not one of {', '.join(ANCHORS)}")
     size = place.get("size")
     _need(
         isinstance(size, list) and len(size) == 2 and all(_int(i, 24, 2000) for i in size),
         f"{where}: `place.size` must be [width, height] in pixels, 24–2000",
+    )
+    offset = place.get("offset", [0, 0])
+    _need(
+        isinstance(offset, list) and len(offset) == 2 and all(_int(i, -2000, 2000) for i in offset),
+        f"{where}: `place.offset` must be [right, down] in pixels",
     )
 
 
@@ -167,6 +208,7 @@ def _check_widgets(
         _need(isinstance(widget.get("options", {}), dict), f"{name}: `options` must be an object")
         if "show" in widget:
             _check_show(widget["show"], entities, name)
+        _check_common(widget, entities, name)
         if "look" in widget:
             check_theme(widget["look"], f"{name}: `look`")
         bind = widget.get("bind", {})
@@ -189,8 +231,8 @@ def check_layout(
     pages, windows = layout.get("pages"), layout.get("windows", [])
     _need(isinstance(pages, list) and pages, "layout.json needs a non-empty list `pages`")
     _need(
-        not all(isinstance(page, dict) and page.get("hidden") for page in pages),
-        "at least one page must not be `hidden`",
+        any(not isinstance(page, dict) or not (page.get("hidden") or page.get("screen")) for page in pages),
+        "at least one page must be there for every screen: not `hidden` and without `screen`",
     )
     _need(isinstance(windows, list), "`windows` must be a list")
     _need(layout.get("tabs", "top") in TABS, f"`tabs` must be one of {', '.join(TABS)}")
@@ -204,6 +246,8 @@ def check_layout(
             where = f"{what} {item['id']!r}"
             _need(isinstance(item.get("title"), str), f"{where} needs a `title`")
             _need(isinstance(item.get("hidden", False), bool), f"{where}: `hidden` must be true or false")
+            if what == "page":
+                _check_common(item, entities, where)
             if what == "window":
                 _need(_int(item.get("w", 6), 1, COLUMNS), f"{where}: `w` must be 1–{COLUMNS}")
                 if "show" in item:

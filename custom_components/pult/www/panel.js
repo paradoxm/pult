@@ -63,9 +63,14 @@ const met = ({entity, state, above, below}, states) => {
   return number > (above ?? -Infinity) && number < (below ?? Infinity);
 };
 
-const anchored = (at, [width, height]) => {
+const PHONE = matchMedia('(max-width: 700px)');
+const fits = ({screen}) => !screen || (screen === 'phone') === PHONE.matches;
+
+const anchored = ({pin, at, spot, size: [width, height], offset: [x, y] = [0, 0]}) => {
+  if (spot) return `width:${width}px;height:${height}px;left:calc(${spot[0]}% - ${width / 2}px);top:calc(${spot[1]}% - ${height / 2}px);translate:${x}px ${y}px;`;
+  at = pin || at;
   const side = (low, high, axis) => (at.includes(low) ? `${low}:0` : at.includes(high) ? `${high}:0` : `${low}:0;${high}:0;margin-${axis}:auto`);
-  return `width:${width}px;height:${height}px;${side('top', 'bottom', 'block')};${side('left', 'right', 'inline')}`;
+  return `width:${width}px;height:${height}px;${side('top', 'bottom', 'block')};${side('left', 'right', 'inline')};translate:${x}px ${y}px`;
 };
 
 const frameHtml = (runtime, font, theme, clear) => `<!doctype html><html><head><meta charset="utf-8">
@@ -80,6 +85,54 @@ button:focus-visible{outline:2px solid var(--ai);outline-offset:-2px}svg{display
 
 // It keeps its place in a list: a module names an entity by its number there.
 const missing = id => ({id, name: id, state: 'unavailable', num: null, on: false, ok: false, unit: '', attr: {}, picture: false, changed: null});
+
+/** The picture under a widget or a page: Home Assistant's own player for a camera, which a module cannot have. */
+class Behind {
+  constructor(parent) {
+    this.node = el('div', {className: 'behind'});
+    parent.prepend(this.node);
+  }
+
+  show(spec, hass) {
+    if (!same(spec, this.spec)) {
+      this.spec = spec;
+      // A drawing keeps its own proportions inside the box unless it is told not to.
+      const stretch = spec?.fit === 'fill' && /\.svg$/i.test(spec.image) ? '#svgView(preserveAspectRatio(none))' : '';
+      this.view = spec?.image ? el('img', {src: encodeURI(spec.image) + stretch, alt: ''}) : null;
+      if (this.view) this.view.style.objectFit = spec.fit || 'cover';
+      this.node.replaceChildren(...this.view ? [this.view] : []);
+      this.node.hidden = !spec;
+    }
+    if (spec?.camera) this.play(spec, hass);
+  }
+
+  async play(spec, hass) {
+    const state = hass.states[spec.camera];
+    const lost = !state || state.state === 'unavailable';
+    if (lost || !customElements.get('ha-camera-stream')) {
+      this.node.replaceChildren();
+      this.view = null;
+      // The player comes with the cards, which nobody may have opened yet.
+      if (!lost && !this.asked) {
+        this.asked = true;
+        const cards = await window.loadCardHelpers?.();
+        cards?.createCardElement({type: 'picture-entity', entity: spec.camera, camera_view: 'live'});
+        await customElements.whenDefined('ha-camera-stream');
+        this.show(this.spec, hass);
+      }
+      return;
+    }
+    if (!this.view) {
+      this.view = Object.assign(document.createElement('ha-camera-stream'), {muted: true, controls: false, fitMode: spec.fit || 'cover'});
+      this.view.hass = hass;
+      this.view.stateObj = state;
+      this.node.replaceChildren(this.view);
+      // Its still pictures, for a camera without a stream, know nothing of the height.
+      const {view} = this;
+      view.updateComplete?.then(() => view.shadowRoot.append(el('style', {textContent: `img { width: 100%; height: 100%; object-fit: ${spec.fit || 'cover'}; }`})));
+    } else if (this.view.stateObj !== state) this.view.stateObj = state;
+  }
+}
 
 /** One module in its frame. It sees and controls the entities it is bound to and no others. */
 class Widget {
@@ -265,6 +318,7 @@ class PultPanel extends HTMLElement {
   saves = 0;
   saving = Promise.resolve();
   again = () => this.load();
+  resized = () => this.drawn && this.draw();
 
   set hass(hass) {
     const first = !this._hass;
@@ -286,6 +340,7 @@ class PultPanel extends HTMLElement {
       if (event.key === 'Escape' && (event.target === document.body || event.composedPath().includes(this))) this.close();
     };
     addEventListener('keydown', this.keys);
+    PHONE.addEventListener('change', this.resized);
     this.clock = setInterval(() => this.watch(), 1000);
     if (this._hass && !this.unsubscribe) this.subscribe();
     // Home Assistant takes a hidden page out and puts it back: the frames start over, and news was missed.
@@ -299,6 +354,7 @@ class PultPanel extends HTMLElement {
   disconnectedCallback() {
     removeEventListener('message', this.listener);
     removeEventListener('keydown', this.keys);
+    PHONE.removeEventListener('change', this.resized);
     clearInterval(this.clock);
     this._hass?.connection.removeEventListener('ready', this.again);
     this.unsubscribe?.then(stop => stop());
@@ -362,7 +418,7 @@ class PultPanel extends HTMLElement {
 
   draw() {
     const {pages, windows = [], pinned = [], tabs = 'top', ai = 'right'} = this.view.layout;
-    if (!pages.some(page => page.id === this.page)) this.page = (pages.find(page => !page.hidden) || pages[0]).id;
+    if (!pages.some(page => page.id === this.page && fits(page))) this.page = (pages.find(page => !page.hidden && fits(page)) || pages[0]).id;
     if (!windows.some(item => item.id === this.window)) this.window = null;
     Object.assign(this.dataset, {tabs, ai});
     // A change on another page is shown at once: otherwise it looks as if nothing happened.
@@ -438,9 +494,14 @@ class PultPanel extends HTMLElement {
   /** Shows and hides what has a condition, and opens a window whose condition has just come true. */
   watch() {
     if (!this.drawn) return;
-    for (const {node, spec, proposed} of this.widgets) {
+    for (const widget of this.widgets) {
+      const {node, spec, proposed} = widget;
       node.hidden = !!spec.show && !this.holds(spec.id, spec.show) && !proposed && !this.editing;
+      // Nobody watches a hidden camera, so none is asked for.
+      if (spec.behind || widget.behind) (widget.behind ??= new Behind(node)).show(node.hidden ? null : spec.behind, this.hass);
     }
+    const {behind} = this.shownPage;
+    if (behind || this.ground) (this.ground ??= new Behind(this.stage)).show(behind, this.hass);
     for (const {id, show} of this.view.layout.windows || []) {
       const key = `window ${id}`, before = !!this.held.get(key)?.on;
       const now = !!show && this.holds(key, show);
@@ -471,7 +532,7 @@ class PultPanel extends HTMLElement {
     (none ? this.tools : this.nav).append(
       el('button', {className: 'menu', textContent: '≡', ariaLabel: this.w.menu,
         onclick: () => this.dispatchEvent(new CustomEvent('hass-toggle-menu', {bubbles: true, composed: true}))}),
-      ...this.view.layout.pages.filter(page => !page.hidden || none).map(page => el('button', {
+      ...this.view.layout.pages.filter(page => fits(page) && (!page.hidden || none)).map(page => el('button', {
         className: page.id === this.page ? 'on' : '', textContent: page.title, ariaCurrent: page.id === this.page ? 'page' : null,
         onclick: () => { this.selected = null; this.open(page.id); },
       })),
@@ -489,6 +550,9 @@ class PultPanel extends HTMLElement {
     const open = windows.find(item => item.id === this.window);
     const old = this.widgets;
     this.widgets = [];
+    this.shownPage = page;
+    // Over a picture every frame lets it through.
+    this.see = !!page.behind;
     this.place(page.widgets, this.grid, this.stage, old, 12);
     this.place(pinned, this.grid, this.stage, old, 12);
     this.layer.hidden = !open;
@@ -509,13 +573,14 @@ class PultPanel extends HTMLElement {
   place(list, grid, edge, old, columns) {
     const {theme} = this.view, nodes = new Map();
     // A widget that sits on another needs the other one to be there first.
-    const inTurn = [...list.entries()].sort(([, a], [, b]) => !!a.place?.on - !!b.place?.on);
+    const inTurn = [...list.entries()].filter(([, spec]) => fits(spec)).sort(([, a], [, b]) => !!a.place?.on - !!b.place?.on);
     for (const [index, spec] of inTurn) {
       const {place} = spec, source = this.source(this.view, spec.module), proposed = this.isProposed(spec);
       const look = {...theme, ...spec.look};
       // With a surface under it a frame must let it through.
-      const clear = !!place || !!look.surface;
+      const clear = !!place || !!look.surface || !!spec.behind || this.see;
       const parent = place?.on ? nodes.get(place.on) : place?.pin ? edge : grid;
+      if (!parent) continue;
       let widget = old.find(({spec: {id}}) => id === spec.id);
       // Redrawing a frame blinks, so one that is still right is kept and only told the news.
       if (widget && !widget.failed && widget.source === source && widget.proposed === proposed
@@ -532,7 +597,7 @@ class PultPanel extends HTMLElement {
       node.classList.toggle('at', !!place?.x);
       node.dataset.at = place?.pin || '';
       // Moving a frame in the document reloads it, so order is told by CSS and nodes stay put.
-      node.style.cssText = place?.size ? anchored(place.pin || place.at, place.size)
+      node.style.cssText = place?.size ? anchored(place)
         : `--w:${spec.w};--h:${spec.h};--p:${spec.w <= 3 ? 2 : 4};order:${index}${place ? `;--x:${place.x};--y:${place.y}` : ''}`;
       for (const [key, value] of Object.entries(spec.look || {})) node.style.setProperty(`--${key}`, value);
       node.classList.toggle('selected', this.selected === spec.id);

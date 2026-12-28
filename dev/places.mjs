@@ -113,5 +113,34 @@ export default async (page, panel) => {
   await page.screenshot({path: '/tmp/p7.png'});
   await panel.locator('.tools').getByText('Secret').click(); await wait();
   ok('and the pages', await at('s1').isVisible());
+  await page.keyboard.press('Escape');
+
+  const plan = {
+    pages: [
+      {id: 'plan', title: 'План', behind: {camera: 'camera.demo_camera'}, widgets: [
+        {id: 'map', module: 'picture', w: 8, h: 5, screen: 'wide', behind: {image: '/local/plan.svg', fit: 'fill'}, options: {title: 'Дом'}},
+        {id: 'lamp', module: 'room', bind: {light}, place: {on: 'map', spot: [25, 50], size: [100, 100]}},
+        {id: 'one', module: 'button', place: {on: 'map', at: 'top-right', size: [64, 64]}, options: {open: 'plan'}},
+        {id: 'two', module: 'button', place: {on: 'map', at: 'top-right', size: [64, 64], offset: [-72, 0]}, options: {open: 'plan'}},
+        {id: 'shy', module: 'picture', w: 4, h: 3, behind: {camera: 'camera.demo_camera'}, show: {entity: light, state: 'nothing'}},
+        {id: 'live', module: 'picture', w: 4, h: 3, bind: {it: 'camera.demo_camera'}, behind: {camera: 'camera.demo_camera'}, options: {title: 'Двор'}},
+      ]},
+      {id: 'small', title: 'Телефон', screen: 'phone', widgets: [{id: 'tiny', module: 'clock', w: 4, h: 1}]},
+    ],
+  };
+  ok('a plan is accepted', !await save(plan), await save(plan));
+  await at('lamp').waitFor(); await wait(3000);
+  const map = await at('map').boundingBox(), lamp = await at('lamp').boundingBox(), one = await at('one').boundingBox(), two = await at('two').boundingBox();
+  ok('a lamp stands on its spot of the plan', Math.abs(lamp.x + 50 - map.x - map.width / 4) < 1 && Math.abs(lamp.y + 50 - map.y - map.height / 2) < 1, JSON.stringify([map, lamp]));
+  ok('two buttons share a corner', Math.abs(one.x - two.x - 72) < 1 && one.y === two.y, JSON.stringify([one, two]));
+  ok('the picture is there', await at('map').locator(':scope > .behind img').evaluate(img => img.naturalWidth > 0));
+  ok('a camera plays under a widget and a page', await at('live').locator(':scope > .behind ha-camera-stream').count() === 1 && await panel.locator('.stage > .behind ha-camera-stream').count() === 1);
+  ok('and not under a hidden one', await at('shy').locator('ha-camera-stream').count() === 0);
+  ok('a page for the phone has no tab here', await panel.locator('nav').getByText('Телефон').count() === 0);
+  await page.screenshot({path: '/tmp/p9.png'});
+  await page.setViewportSize({width: 390, height: 800}); await wait(1500);
+  ok('on a phone it has one, and the plan is gone', await panel.locator('nav').getByText('Телефон').isVisible() && await at('map').count() === 0 && await at('lamp').count() === 0);
+  await page.setViewportSize({width: 1400, height: 900}); await wait(1500);
+  ok('and back', await at('lamp').isVisible());
   await save(start);
 };

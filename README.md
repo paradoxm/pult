@@ -27,11 +27,19 @@ The dashboard works without AI too. You then have the widgets and editing by han
 
 You need Home Assistant 2026.11 or newer.
 
-1. In Home Assistant open the Marketplace (HACS), add `https://github.com/paradoxm/pult` as a custom
-   repository of the type *Integration*, and install **Pult**.
-2. Restart Home Assistant.
+Pult installs through the **Marketplace**. That is the new name of HACS: since 2026.11 it is part of
+Home Assistant and lives in **Settings → Marketplace**, no longer in the sidebar.
+
+1. Press the button and confirm. The first time, the Marketplace asks you to connect GitHub.
+
+   [![Open Pult in the Marketplace of your Home Assistant.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=paradoxm&repository=pult&category=integration)
+
+   Or by hand: **Settings → Marketplace → Add from link**, paste `https://github.com/paradoxm/pult`.
+2. Adding it only puts it on the list. Open the page of Pult there and press **Install**.
 3. **Settings → Devices & services → Add integration → Pult.** Leave the address empty to start
-   without AI.
+   without AI. Pult then appears in the sidebar.
+
+Updates need a restart of Home Assistant.
 
 ### Connect the AI
 

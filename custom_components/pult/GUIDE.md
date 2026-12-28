@@ -46,7 +46,23 @@ button, `right` or `left`.
 
 CSS values that every module gets as variables: `--bg --fg --dim --off --light --heat --cool --ai
 --alarm --ok --font --stroke --glow`. Change a colour here, not in modules, unless the user means one
-widget only; for one widget use its `options`.
+widget only.
+
+Four more give every widget a surface, drawn by Pult around the module, so a module never draws its own:
+`surface` (any CSS background, a gradient too), `edge` (a border, `1px solid #3a424b`), `radius`, `pad` (the
+space inside, `16px`). They are absent at first. "Give everything a frame" is one line here.
+
+A widget may have `"look": {"surface": "#111", "light": "#3aa0ff"}` in layout.json: any of these values for it
+alone, `"surface": "none"` and `"edge": "none"` to take it out of the common look.
+
+`edge` and `pad` take their room from the module on every side. Before you choose `h`, add up the rows of text
+(size × 1.25) and the gaps: it must be within `84h + 12(h − 1)` px less those, or the bottom is cut off.
+
+## style.md
+
+How this dashboard looks, in words, for whoever draws the next widget. When the user asks for a look that is
+to last ("rounder", "no slanted digits", "calmer"), change it here too, in the line that said otherwise, so that
+later widgets follow. Keep it under 8 KB and free of anything but looks.
 
 ## A module: one file, modules/<name>.js
 
@@ -68,11 +84,23 @@ pult.module({
 ```
 
 - `ctx.<slot>` is `{id, name, state, num, on, ok, unit, attr, picture, changed}`, or a list of them for `many`.
-  `ok` is false when the entity is unavailable, `num` is the state as a number or null. In a list an entity
+  `ok` is false when the entity is unavailable or has no state yet. `on` is false for off, closed, locked, idle,
+  standby, paused, docked, disarmed, not_home, and true for every other state, numbers too: for anything but a
+  plain on and off compare `state`. `num` is the state as a number or null. In a list an entity
   that is gone keeps its place with `ok` false, so the position in the list is the `index` for `api`.
 - `ctx`: also `width`, `height` in pixels, `options`, `lang`, `t(en, ru)`, `fmt(number, digits)`.
-- `api.call(slot, service, data, index)` calls a service of that entity's own domain on it alone.
-  `api.history(slot, hours, index)` gives a promise of `[[milliseconds, number], …]`.
+- `api.call(slot, service, data, index)` calls a service of that entity's own domain on it alone, and with
+  `'all'` for `index` on every entity of the slot at once: never loop, more than 20 calls in 10 seconds are
+  dropped.
+  `api.history(slot, hours, index)` gives a promise of `[[milliseconds, number], …]`, up to 240 hours.
+  `api.states(slot, hours, index)` is the same with states as texts: when a door was open, who came home.
+  `api.statistics(slot, days, period, index)` gives `[{at, change, mean, min, max}, …]` for `'hour'`, `'day'`,
+  `'week'` or `'month'`, up to 800 days: `change` for a meter (energy, water), `mean` for a reading. It is empty
+  for an entity without `state_class`.
+  `api.ask(slot, what, data, index)` gives a promise of an answer, or null: `'get_forecasts'` with
+  `{type: 'daily'}` or `'hourly'` of a weather entity (`forecast`), `'get_events'` with `{start_date_time,
+  end_date_time}` of a calendar (`events`), `'get_items'` of a to-do list (`items`).
+  Ask for these when the widget appears and then every few minutes, not on every update.
   `api.image(slot, index)` gives a promise of the picture of a camera or a player as a data URL for
   `<img>`, or null; ask only when `picture` is true. A camera is a still: ask again every 10 seconds, and
   never before the last one has come.
@@ -84,27 +112,6 @@ pult.module({
 - Never put an entity id, a room name or a person's name in a module: they belong in `bind` and
   `options`. The same module must work in another home.
 - Put text on screen with `textContent`, never `innerHTML`, when it comes from `ctx`.
-- Locks, alarms and covers ask for confirmation, and an alarm for its code, by themselves: draw neither.
+- Locks, alarms, sirens, valves, gates and garage doors ask for confirmation, and an alarm for its code, by
+  themselves: draw neither. Blinds, curtains and shutters move at once.
 - Never call a service from `setup` or from an update, only in answer to a touch.
-
-## House style
-
-An instrument from the near future: pure black, thin luminous arcs and lines, large slanted digits, air.
-
-- No boxes, no cards, no borders around a widget, no blur, no shadow other than a soft glow. What sits on
-  a picture may have a dark disc or fade of its own, to be readable.
-- One reading dominates a widget. Digits are italic, weight 300–500, as large as the space allows.
-- Colour carries meaning only: `--light` light, `--heat` heating, `--cool` cooling, `--ai` anything the
-  AI says, `--alarm` alarm, `--ok` safe. Everything else is `--fg`, `--dim` or `--off`.
-- State is never told by colour alone: add a word, a position or a shape.
-- Progress is an arc or a row of segments with a bright round marker at the current value.
-- Nothing under 14 px, touch targets at least 44 px. It is read from two metres.
-- Any word may be long, and in another language longer: `api.fit(node, max, min)` gives a node with
-  `white-space: nowrap; overflow: hidden` the largest font that fits its width. Call it after setting the
-  text. Clipped text needs `line-height` 1.25 or more, or letters lose their tails.
-- A photograph fills the widget from edge to edge (`object-fit: cover`), with its words over the lower
-  part on a dark fade.
-- A `<button>` centres its content vertically: place a heading inside a tall one with `position: absolute`.
-- In SVG do not combine `pathLength` with `vector-effect`: the dashes break.
-- Fit the size given: use `ctx.width` and `ctx.height`, drop details in a small widget, never scroll.
-- Real `<button>`s with an `aria-label` when they have no text. No motion except to show a change.

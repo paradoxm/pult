@@ -58,6 +58,20 @@ export default async (page, panel) => {
   ok('a second request builds on the first', data.proposal.theme.light === '#3aa0ff' && ids(data.proposal) !== before && data.proposal.note.asked.length === 2);
   await press('Вернуть');
 
+  await ask('tall');
+  await page.waitForTimeout(1200);
+  ok('a widget that does not fit says so', /«Tall» не помещается: снизу срезано \d+ px/.test(await panel.locator('.log').innerText()), await panel.locator('.log').innerText());
+  await press('Попросить ИИ починить');
+  await page.waitForTimeout(800);
+  ok('and the AI is asked', (await get()).talk.some(line => line.who === 'user' && line.text.includes('(moon, ')));
+  await press('Вернуть');
+
+  await ask('round');
+  const box3 = await panel.locator('[data-id=w3]').evaluate(node => { const {backgroundColor, borderTopWidth, borderRadius, paddingTop} = getComputedStyle(node); return [backgroundColor, borderTopWidth, borderRadius, paddingTop].join('|'); });
+  ok('one look for every widget', box3 === 'rgb(17, 34, 51)|2px|20px|10px', box3);
+  await page.screenshot({path: '/tmp/f5.png'});
+  await press('Вернуть');
+
   await ask('refused once');
   data = await get();
   ok('an impossible layout goes back to the AI once', !!data.proposal && ids(data.proposal).includes('moon'), data.error);

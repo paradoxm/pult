@@ -16,6 +16,7 @@ from typing import Any
 COLUMNS = 12
 MAX_ROWS = 12
 MAX_MODULE_BYTES = 64 * 1024
+MAX_STYLE_BYTES = 8 * 1024
 MAX_WIDGETS = 200
 KEEP_VERSIONS = 50
 TABS = ("top", "bottom", "left", "none")
@@ -32,6 +33,7 @@ THEME_KEY = re.compile(r"[a-z][a-z0-9-]{0,30}")
 THEME_VALUE = re.compile(r"[^;{}<>\\@]{1,200}")
 
 BUILTIN = Path(__file__).parent / "modules"
+STYLE = Path(__file__).parent / "STYLE.md"
 
 
 class InvalidDashboard(Exception):
@@ -45,6 +47,37 @@ def _need(ok: Any, message: str) -> None:
 
 def _int(value: Any, low: int, high: int) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and low <= value <= high
+
+
+FIELDS = {
+    "the dashboard": {"pages", "windows", "pinned", "tabs", "ai"},
+    "a page": {"id", "title", "hidden", "widgets"},
+    "a window": {"id", "title", "w", "show", "widgets"},
+    "a widget": {"id", "module", "w", "h", "bind", "options", "place", "show", "look"},
+    "`place`": {"x", "y", "on", "at", "pin", "size"},
+    "`show`": {"entity", "state", "above", "below", "stay"},
+}
+
+
+def _only(value: Any, what: str) -> None:
+    if isinstance(value, dict) and (odd := sorted(set(value) - FIELDS[what])):
+        known = ", ".join(sorted(FIELDS[what]))
+        raise InvalidDashboard(f"{what} has no field {odd[0]!r}; it knows {known}")
+
+
+def check_fields(layout: dict[str, Any]) -> None:
+    """Refuse a field nobody reads: the AI would say it is done, and nothing would change."""
+    _only(layout, "the dashboard")
+    windows, pinned = layout.get("windows", []), layout.get("pinned", [])
+    for what, holders in (("a page", layout["pages"]), ("a window", windows)):
+        for holder in holders:
+            _only(holder, what)
+            _only(holder.get("show"), "`show`")
+    for holder in (*layout["pages"], *windows, {"widgets": pinned}):
+        for widget in holder["widgets"]:
+            _only(widget, "a widget")
+            _only(widget.get("place"), "`place`")
+            _only(widget.get("show"), "`show`")
 
 
 def _check_id(value: Any, taken: set[str], what: str) -> None:
@@ -134,6 +167,8 @@ def _check_widgets(
         _need(isinstance(widget.get("options", {}), dict), f"{name}: `options` must be an object")
         if "show" in widget:
             _check_show(widget["show"], entities, name)
+        if "look" in widget:
+            check_theme(widget["look"], f"{name}: `look`")
         bind = widget.get("bind", {})
         _need(isinstance(bind, dict), f"{name}: `bind` must be an object")
         for slot, bound in bind.items():
@@ -193,16 +228,16 @@ def check_layout(
     _need(len(widgets) <= MAX_WIDGETS, f"more than {MAX_WIDGETS} widgets")
 
 
-def check_theme(theme: Any) -> None:
+def check_theme(theme: Any, what: str = "theme.json") -> None:
     """Refuse a theme that is more than a list of CSS values."""
-    _need(isinstance(theme, dict), "theme.json must be an object")
+    _need(isinstance(theme, dict), f"{what} must be an object")
     for key, value in theme.items():
-        _need(THEME_KEY.fullmatch(key), f"bad theme key {key!r}")
+        _need(THEME_KEY.fullmatch(key), f"{what}: bad key {key!r}")
         _need(
             isinstance(value, str)
             and THEME_VALUE.fullmatch(value)
             and "url(" not in value.lower(),
-            f"theme value of {key!r} must be a plain CSS value",
+            f"{what}: the value of {key!r} must be a plain CSS value",
         )
 
 
@@ -214,7 +249,10 @@ def check_module(name: str, source: str) -> None:
 
 
 def _read(folder: Path) -> dict[str, Any]:
+    style = folder / "style.md"
     return {
+        # Only a home that has changed its style keeps one of its own.
+        **({"style": style.read_text("utf-8")} if style.is_file() else {}),
         "layout": json.loads((folder / "layout.json").read_text("utf-8")),
         "theme": json.loads((folder / "theme.json").read_text("utf-8")),
         "modules": {p.stem: p.read_text("utf-8") for p in sorted(folder.glob("modules/*.js"))},
@@ -242,6 +280,8 @@ def _write(folder: Path, dashboard: dict[str, Any], note: dict[str, Any] | None 
     for key in ("layout", "theme"):
         text = json.dumps(dashboard[key], ensure_ascii=False, indent=2)
         _put(fresh / f"{key}.json", text + "\n")
+    if "style" in dashboard:
+        _put(fresh / "style.md", dashboard["style"])
     for name, source in dashboard["modules"].items():
         _put(fresh / "modules" / f"{name}.js", source)
     if note is not None:
@@ -260,6 +300,7 @@ class Workspace:
         self.current = root / "current"
         self.proposal = root / "proposal"
         self.history = root / "history"
+        self.talk = root / "talk.json"
 
     def exists(self) -> bool:
         interrupted = self.current.with_name("current.old")
@@ -295,8 +336,21 @@ class Workspace:
         for name, source in dashboard["modules"].items():
             check_module(name, source)
         check_theme(dashboard["theme"])
+        style = dashboard.get("style", "")
+        _need(len(style.encode()) <= MAX_STYLE_BYTES, "style.md is over 8 KB")
         names = set(dashboard["modules"]) | {p.stem for p in BUILTIN.glob("*.js")}
         check_layout(dashboard["layout"], names, entities, "button" in dashboard["modules"])
+
+    def load_talk(self) -> list[dict[str, str]]:
+        try:
+            return json.loads(self.talk.read_text("utf-8"))
+        except (OSError, ValueError):
+            return []
+
+    def save_talk(self, talk: list[dict[str, str]]) -> None:
+        fresh = self.talk.with_name("talk.new")
+        _put(fresh, json.dumps(talk, ensure_ascii=False))
+        fresh.replace(self.talk)
 
     def propose(self, dashboard: dict[str, Any], note: dict[str, Any]) -> None:
         _write(self.proposal, dashboard, note)

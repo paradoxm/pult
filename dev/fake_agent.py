@@ -33,8 +33,16 @@ def work(job):
     text = job["prompt"].rsplit("The user asks:\n", 1)[1]
     files = job["in"]
     layout = json.loads(files["layout.json"])
+    if "tell me" in text:
+        job["result"] = job["prompt"].rsplit("The user asks:\n", 1)[0] + "\n".join(line for line in files["attributes.json"].splitlines() if '"light.' in line or '"camera.' in line)
+    if "round" in text:
+        files["style.md"] = "# House style\n\nRound."
+        files["theme.json"] = json.dumps({**json.loads(files["theme.json"]), "surface": "#112233", "edge": "2px solid #ff0000", "radius": "20px", "pad": "10px"})
     home = layout["pages"][0]["widgets"]
-    if "broken" in text:
+    if "tall" in text:
+        job["out"]["modules/moon.js"] = ODD.replace("<h1 style", '<div style="height:400px"></div><h1 style')
+        home.insert(2, {"id": "moon", "module": "moon", "w": 3, "h": 2, "bind": {}, "options": {"title": "Tall"}})
+    elif "broken" in text:
         files["modules/clock.js"] = "pult.module({setup() { throw new Error('boom'); }});"
     elif "refused" in text and "refused:" not in text:
         layout["pages"][0]["widgets"].append({"id": "zz", "module": "nope", "w": 3, "h": 2})
@@ -67,7 +75,7 @@ async def start(request):
 async def show(request):
     job = JOBS[request.match_info["id"]]
     files = [{"path": f"out/{k}", "size": len(v)} for k, v in job["out"].items()]
-    return web.json_response({"status": job["status"], "result": "Готово.", "files": files})
+    return web.json_response({"status": job["status"], "result": job.get("result", "Готово."), "files": files})
 
 
 async def fetch(request):

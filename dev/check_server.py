@@ -95,6 +95,20 @@ async def main():
         ok("nobody else decides", refused.get("code") == "unauthorized", refused)
         await screen("pult/decide", what="revert")
 
+        await screen("pult/ask", text="which lamp?")
+        await settled()
+        await screen("pult/ask", text="round")
+        rounded = await settled()
+        ok("a look is a part of the proposal", rounded["proposal"]["style"].endswith("Round.") and rounded["proposal"]["theme"]["radius"] == "20px")
+        await screen("pult/decide", what="revert")
+        await screen("pult/ask", text="tell me", screen={"width": 1280, "height": 700, "window": None})
+        told = (await settled())["talk"][-1]["text"]
+        ok("the AI knows what was said", "User: which lamp?\nYou: Готово." in told and "refused the change" in told and "User: tell me" not in told, told[:600])
+        ok("what is on the screen", "1280×700 px" in told and "style.md:" in told)
+        ok("and what an entity can do", "supported_color_modes" in told and "access_token" not in told and "entity_picture" not in told)
+        if (await screen("pult/get"))["proposal"]:
+            await screen("pult/decide", what="revert")
+
         screen.last += 2
         for number, kind in ((screen.last - 1, {"type": "pult/ask", "text": "add a moon"}), (screen.last, {"type": "pult/stop"})):
             await screen.socket.send_json({"id": number, **kind})
@@ -107,6 +121,7 @@ async def main():
         await settings({"agent": "claude", "model": "opus"})
         await screen("pult/get")
         ok("an open screen hears of new settings", "changed" in screen.events, screen.events)
+        ok("the conversation outlives a restart", any(line["text"] == "which lamp?" for line in (await screen("pult/get"))["talk"]))
         screen.events.clear()
         data = await screen("pult/get")
         await screen("pult/save", layout=start["current"]["layout"], base=data["revision"])

@@ -22,10 +22,17 @@ from homeassistant.loader import async_get_integration
 from . import addon, home
 from .agent import GUIDE, Agent, AgentError, merge
 from .const import CONF_AGENT, CONF_MODEL, CONF_TOKEN, CONF_URL, DEFAULT_AGENT, DEFAULT_MODEL, DOMAIN
-from .workspace import InvalidDashboard, Workspace, revision
+from .workspace import STYLE, InvalidDashboard, Workspace, check_fields, revision
 
 _LOGGER = logging.getLogger(__name__)
 HERE = Path(__file__).parent
+# Lines of the conversation the AI is reminded of.
+REMEMBERED = 16
+
+
+def lines(items: list[dict[str, Any]]) -> str:
+    """One item a line, so that the AI can look one up without reading them all."""
+    return "[\n" + ",\n".join(json.dumps(i, ensure_ascii=False, default=str) for i in items) + "\n]"
 
 
 class Pult:
@@ -74,11 +81,29 @@ class Pult:
             "talk": list(self.talk),
         }
 
-    def ask(self, text: str, page: str | None) -> None:
+    async def remember(self) -> None:
+        await self.hass.async_add_executor_job(self.files.save_talk, list(self.talk))
+
+    def before(self) -> str:
+        """The conversation up to the request that has just been added, for an AI that starts anew each time."""
+        events = {
+            "keep": "(the user kept the change)",
+            "revert": "(the user refused the change; it is not in the files)",
+            "undo": "(the user went back to the version before)",
+            "stop": "(the user stopped you; nothing was changed)",
+        }
+        lines = []
+        for line in list(self.talk)[:-1][-REMEMBERED:]:
+            text = events.get(line["text"], "") if line["who"] == "event" else line["text"][:800]
+            who = {"user": "User: ", "ai": "You: ", "error": "Pult: "}.get(line["who"], "")
+            lines.append(f"{who}{text}\n")
+        return "".join(lines)
+
+    def ask(self, text: str, page: str | None, screen: dict[str, Any]) -> None:
         self.said = ""
         self.talk.append({"who": "user", "text": text})
         task = self.entry.async_create_background_task(
-            self.hass, self._change(text, page), "pult change", eager_start=False
+            self.hass, self._change(text, page, screen), "pult change", eager_start=False
         )
         self.task = task
         # Not inside the task: one that is stopped before its first step never gets to its end.
@@ -90,20 +115,22 @@ class Pult:
         self.task = None
         self.tell({"type": "changed"})
 
-    async def _change(self, text: str, page: str | None) -> None:
+    async def _change(self, text: str, page: str | None, screen: dict[str, Any]) -> None:
         try:
-            self.talk.append({"who": "ai", "text": await self._propose(text, page)})
+            self.talk.append({"who": "ai", "text": await self._propose(text, page, screen)})
         except (AgentError, InvalidDashboard) as err:
             self.talk.append({"who": "error", "text": str(err)})
         except asyncio.CancelledError:
             self.talk.append({"who": "event", "text": "stop"})
+            await self.remember()
             raise
         except Exception:
             _LOGGER.exception("A change to the dashboard failed")
             wrong = "Something went wrong; details are in the Home Assistant log"
             self.talk.append({"who": "error", "text": wrong})
+        await self.remember()
 
-    async def _propose(self, text: str, page: str | None) -> str:
+    async def _propose(self, text: str, page: str | None, screen: dict[str, Any]) -> str:
         run = self.hass.async_add_executor_job
         options = self.entry.options
         found = await self.connection()
@@ -120,7 +147,8 @@ class Pult:
             base = await run(self.files.load_proposal)
             asked = [*base.pop("note")["asked"], text] if base else [text]
             base = base or await run(self.files.load)
-        items = home.entities(self.hass)
+        items, able = home.entities(self.hass, service=True), home.abilities(self.hass)
+        before = self.before()
         known = {state.entity_id for state in self.hass.states.async_all()}
 
         def pack(dashboard: dict[str, Any]) -> dict[str, str]:
@@ -129,20 +157,26 @@ class Pult:
                 "FRONTEND_DESIGN.md": (HERE / "frontend_design" / "SKILL.md").read_text("utf-8"),
                 "layout.json": json.dumps(dashboard["layout"], ensure_ascii=False, indent=1),
                 "theme.json": json.dumps(dashboard["theme"], ensure_ascii=False, indent=1),
-                "entities.json": "[\n"
-                + ",\n".join(json.dumps(i, ensure_ascii=False) for i in items)
-                + "\n]",
+                "style.md": dashboard.get("style") or STYLE.read_text("utf-8"),
+                "entities.json": lines(items),
+                "attributes.json": lines(able),
                 **{f"modules/{name}.js": source for name, source in modules.items()},
             }
 
         files = await run(pack, base)
         guide = await run(GUIDE.read_text, "utf-8")
-        earlier = "".join(f"- {line}\n" for line in asked[:-1])
-        prompt = (
-            (f"Already asked and done in these files:\n{earlier}\n" if earlier else "")
-            + f"layout.json:\n{files['layout.json']}\n\ntheme.json:\n{files['theme.json']}\n\n"
-            f"The page on screen: {page or 'unknown'}\nThe user asks:\n{text}"
-        )
+
+        def request(files: dict[str, str]) -> str:
+            size = f", {screen['width']}×{screen['height']} px" if screen.get("width") else ""
+            window = f", with the window {screen['window']!r} open" if screen.get("window") else ""
+            waiting = "The files hold the change that waits for the user's decision.\n\n"
+            return (
+                (f"The conversation so far, oldest first:\n{before}\n" if before else "")
+                + (waiting if len(asked) > 1 else "")
+                + f"layout.json:\n{files['layout.json']}\n\ntheme.json:\n{files['theme.json']}\n\n"
+                f"style.md:\n{files['style.md']}\n\n"
+                f"The page on screen: {page or 'unknown'}{size}{window}\nThe user asks:\n{text}"
+            )
 
         def progress(said: str) -> None:
             self.said = said
@@ -156,9 +190,10 @@ class Pult:
             except ValueError as err:
                 raise InvalidDashboard(f"a file is not valid JSON: {err}") from err
             self.files.check(made, known)
+            check_fields(made["layout"])
             return made
 
-        said, written = await agent.change(prompt, guide, files, progress)
+        said, written = await agent.change(request(files), guide, files, progress)
         try:
             made = await run(accept, written)
         except InvalidDashboard as err:
@@ -170,8 +205,12 @@ class Pult:
                 tried = await run(pack, merge(base, written))
             except ValueError:
                 tried = files
-            again = f"{prompt}\n\nYour previous attempt was refused: {err}. Correct it."
-            said, more = await agent.change(again, guide, {**tried, **written}, progress)
+            tried = {**tried, **written}
+            again = (
+                f"{request(tried)}\n\nThese files already hold your previous attempt. It was refused: "
+                f"{err}. Correct it."
+            )
+            said, more = await agent.change(again, guide, tried, progress)
             written = {**written, **more}
             made = await run(accept, written)
         async with self.lock:
@@ -195,6 +234,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: PultEntry) -> bool:
     if not await hass.async_add_executor_job(pult.files.exists):
         layout = home.starting_layout(hass)
         await hass.async_add_executor_job(pult.files.create, layout)
+    pult.talk.extend(await hass.async_add_executor_job(pult.files.load_talk))
     entry.runtime_data = pult
 
     if DOMAIN not in hass.data:
@@ -269,6 +309,11 @@ def ws_subscribe(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -> N
         vol.Required("type"): "pult/ask",
         vol.Required("text"): vol.All(str, vol.Length(min=1, max=4000)),
         vol.Optional("page"): str,
+        vol.Optional("screen", default=dict): {
+            vol.Optional("width"): int,
+            vol.Optional("height"): int,
+            vol.Optional("window"): vol.Any(None, vol.All(str, vol.Length(max=40))),
+        },
     }
 )
 @websocket_api.require_admin
@@ -278,7 +323,7 @@ def ws_ask(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -> None:
     if pult.task:
         connection.send_error(msg["id"], "busy", "A change is already under way")
     else:
-        pult.ask(msg["text"], msg.get("page"))
+        pult.ask(msg["text"], msg.get("page"), msg["screen"])
         connection.send_result(msg["id"])
 
 
@@ -317,6 +362,7 @@ async def ws_decide(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -
         connection.send_error(msg["id"], "invalid", str(err))
         return
     pult.talk.append({"who": "event", "text": msg["what"]})
+    await pult.remember()
     connection.send_result(msg["id"])
     pult.tell({"type": "changed"})
 

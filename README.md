@@ -25,6 +25,10 @@ lights blue"*. The change appears on the screen, marked as proposed, with two bu
 - **Tabs** at the top, at the bottom, on the left, or none.
 - **Everything on the page is a module**: one small JavaScript file that you or the AI can change.
 - **Undo.** The last 50 versions are kept.
+- **It remembers.** *"Bigger"*, *"no, the other one"*, an answer to its question: the AI knows what you talked
+  about, also after a restart.
+- **One look.** *"Give everything a thin frame"*, *"rounder"*: the look belongs to the whole dashboard, and the next
+  widget the AI draws follows it.
 - **Editing by hand**, for when moving a widget is quicker than asking.
 - **Tablet and phone**, in English and Russian.
 
@@ -77,14 +81,14 @@ A widget written by an AI is code, so Pult does not trust it.
 - Each module runs in its own sandboxed frame, with no access to the page, your session or the
   entities of other widgets. It sees and controls only the entities it is bound to.
 - While a change is only proposed, its widgets cannot control anything.
-- Locks, alarms, covers, valves and sirens ask you before every action. If your alarm has a code, the
+- Locks, alarms, gates, garage doors, valves and sirens ask you before every action. If your alarm has a code, the
   panel asks for it and the module never sees it.
 - A module that breaks goes dark alone. The rest of the page and the **Put back** button keep working.
 - The AI edits a copy of the dashboard's files. It has no access to Home Assistant, its files or its
   secrets.
 
 Two things to know. With each request the AI provider receives the layout, and can look through the
-names, areas and current states of your entities. And the sandbox blocks network requests, but a
+names, areas, current states and abilities of your entities, and the conversation about the dashboard. And the sandbox blocks network requests, but a
 hostile module could still try to open a web address from its own frame. Pult shuts such a module at
 once, yet that one address may already have been requested, so install modules only from people you
 trust.
@@ -96,7 +100,9 @@ Everything of yours is in `config/pult`, apart from the integration, so updates 
 | Path | What it is |
 | --- | --- |
 | `current/layout.json` | Pages, windows and widgets |
-| `current/theme.json` | Colours, font, line width, glow |
+| `current/theme.json` | Colours, font, line width, glow, surfaces |
+| `current/style.md` | The look in words, once you have changed it |
+| `talk.json` | The conversation with the AI, the last 60 lines |
 | `current/modules/*.js` | Your modules. One named like a built-in module replaces it |
 | `history/` | Earlier versions |
 

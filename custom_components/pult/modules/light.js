@@ -2,7 +2,8 @@ pult.module({
   title: {en: 'Light', ru: 'Свет'},
   slots: {light: {domain: ['light']}},
   css: `
-    svg { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: pointer; }
+    svg { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: pan-y; cursor: pointer; }
+    .grip { position: absolute; width: 52px; height: 52px; margin: -26px; border-radius: 50%; touch-action: none; cursor: pointer; }
     #root { position: relative; }
     .read { position: absolute; inset: auto 0 2%; text-align: center; pointer-events: none; }
     .num { font-style: italic; font-weight: 400; line-height: .95; font-variant-numeric: tabular-nums; }
@@ -11,9 +12,9 @@ pult.module({
     .word .num { font-size: 40px !important; color: var(--dim); }
     .name { font-size: 18px; }`,
   setup(root, api) {
-    root.innerHTML = `<svg role="slider" tabindex="0" aria-valuemin="0" aria-valuemax="100"></svg>
+    root.innerHTML = `<svg role="slider" tabindex="0" aria-valuemin="0" aria-valuemax="100"></svg><div class="grip"></div>
       <div class="read"><div class="num"><span></span><i>%</i></div><div class="name"></div></div>`;
-    const svg = root.querySelector('svg');
+    const svg = root.querySelector('svg'), grip = root.querySelector('.grip');
     let ctx, drag = null, geo, held;
     const dims = () => (ctx.light?.attr.supported_color_modes || []).some(mode => mode !== 'onoff');
     const level = () => {
@@ -51,7 +52,10 @@ pult.module({
         const [x, y] = at(value / 100, r);
         if (value) out += `<path d="${arc(0, value / 100, r)}" fill="none" stroke="var(--light)" stroke-width="var(--stroke)" style="filter:drop-shadow(0 0 var(--glow) var(--light))"/>`;
         out += `<circle cx="${x}" cy="${y}" r="7" fill="${value ? 'var(--fg)' : 'var(--bg)'}" stroke="var(--fg)" stroke-width="2"/>`;
+        grip.style.left = `${x}px`;
+        grip.style.top = `${y}px`;
       }
+      grip.hidden = !ok || !dims();
       svg.innerHTML = out;
       const name = ctx.options.title || ctx.light?.name || '';
       svg.setAttribute('aria-label', name);
@@ -68,15 +72,15 @@ pult.module({
       return Math.round(Math.min(1, Math.max(0, part)) * 100);
     };
     let start;
-    svg.onpointerdown = event => {
+    root.onpointerdown = event => {
       if (!ctx.light?.ok) return;
       start = [event.clientX, event.clientY];
       const far = Math.hypot(event.clientX - geo.cx, event.clientY - geo.cy);
-      svg.setPointerCapture(event.pointerId);
+      root.setPointerCapture(event.pointerId);
       if (dims() && far > (geo.cy - 18) * .72) { drag = read(event); draw(); }
     };
-    svg.onpointermove = event => { if (drag !== null) { drag = read(event); draw(); } };
-    svg.onpointerup = event => {
+    root.onpointermove = event => { if (drag !== null) { drag = read(event); draw(); } };
+    root.onpointerup = event => {
       if (!start) return;
       if (drag !== null) set(drag);
       else if (Math.hypot(event.clientX - start[0], event.clientY - start[1]) < 10) api.call('light', 'toggle');
@@ -85,7 +89,7 @@ pult.module({
       start = null;
       if (kept !== null) setTimeout(() => { if (drag === kept) { drag = null; draw(); } }, 1500);
     };
-    svg.onpointercancel = () => { start = drag = null; draw(); };
+    root.onpointercancel = () => { start = drag = null; draw(); };
     svg.onkeydown = event => {
       const by = {ArrowUp: 5, ArrowRight: 5, ArrowDown: -5, ArrowLeft: -5}[event.key];
       if (by) set(Math.min(100, Math.max(0, level() + by)));

@@ -9,7 +9,8 @@ const browser = await chromium.launch({executablePath: '/usr/bin/google-chrome',
 // A check that fails must fail the run.
 const log = console.log;
 console.log = (...words) => { if (/^(FAIL|failed:|pageerror:)/.test(words[0])) process.exitCode = 1; log(...words); };
-const page = await browser.newPage({colorScheme: process.env.THEME || 'dark', locale: process.env.PULT_LANG || 'ru', viewport: {width: +width, height: +height}});
+const page = await browser.newPage({colorScheme: process.env.THEME || 'dark', locale: process.env.PULT_LANG || 'ru', viewport: {width: +width, height: +height},
+  ...(process.env.PHONE && {isMobile: true, hasTouch: true})});
 page.on('console', m => ['error', 'warning'].includes(m.type()) && !/WebGL|dev mode/.test(m.text()) && console.log('console:', m.text().slice(0, 300)));
 page.on('pageerror', e => console.log('pageerror:', String(e).slice(0, 300)));
 page.setDefaultTimeout(5000);

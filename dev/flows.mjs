@@ -88,11 +88,11 @@ export default async (page, panel) => {
   let data = await get();
   ok('a request becomes a proposal', !!data.proposal && !ids(data.current).includes('moon'), data.error);
   await page.screenshot({path: '/tmp/f2.png'});
-  await panel.locator('[data-id=w3] > iframe').click({timeout: 4000});
+  await panel.locator('[data-id=w3] > iframe').click({timeout: 4000, position: {x: 120, y: 250}});
   await page.waitForTimeout(600);
   ok('while a change waits, the other widgets still work', (await state(bound)).state === 'off');
   await ask('narrow the light');
-  await panel.locator('[data-id=w3] > iframe').click({timeout: 4000});
+  await panel.locator('[data-id=w3] > iframe').click({timeout: 4000, position: {x: 120, y: 250}});
   await page.waitForTimeout(600);
   ok('and a proposed one controls nothing', (await state(bound)).state === 'off');
   await page.reload();

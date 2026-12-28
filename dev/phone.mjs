@@ -37,6 +37,10 @@ export default async (page, panel) => {
   }));
   ok('names of pages do not lie over each other', tabs.every((tab, i) => !tab.cut && (!i || tab.left >= tabs[i - 1].right - 1)), tabs);
 
+  // The handle of a light takes the touch, so it has to stand away from the fingers below.
+  await panel.evaluate(node => node.hass.callService('light', 'turn_on',
+    {entity_id: node.widgets.find(widget => widget.spec.module === 'light').spec.bind.light, brightness_pct: 50}));
+  await nap(1000);
   const main = panel.locator('main');
   const top = () => main.evaluate(node => node.scrollTop);
   const seen = new Set();

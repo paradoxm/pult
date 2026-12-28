@@ -1,7 +1,9 @@
 """A stand-in for the AI Agent add-on: the same routes, canned changes."""
 
 import json
+import asyncio
 import re
+import time
 import uuid
 
 from aiohttp import web
@@ -39,6 +41,8 @@ def work(job):
         job["result"] = f"{text}|{sorted(name for name in files if name.startswith('pictures/'))}"
     if "thick" in text:
         files["theme.json"] = json.dumps({**json.loads(files["theme.json"]), "pad": "60px"})
+    if "blue" in text:
+        files["theme.json"] = re.sub(r'"light": "[^"]+"', '"light": "#3aa0ff"', files["theme.json"])
     if "round" in text:
         files["style.md"] = "# House style\n\nRound."
         files["theme.json"] = json.dumps({**json.loads(files["theme.json"]), "surface": "#112233", "edge": "2px solid #ff0000", "radius": "20px", "pad": "10px"})
@@ -60,8 +64,6 @@ def work(job):
         job["out"]["modules/moon.js"] = ODD
         home[:] = [w for w in home if w["id"] != "zz"]
         home.insert(2, {"id": "moon", "module": "moon", "w": 3, "h": 2, "bind": {}})
-    elif "blue" in text:
-        files["theme.json"] = re.sub(r'"light": "[^"]+"', '"light": "#3aa0ff"', files["theme.json"])
     elif "narrow" in text:
         next(w for w in home if w["id"] == "w3")["w"] = 6
     elif "swap" in text:
@@ -71,13 +73,28 @@ def work(job):
 
 async def start(request):
     job = JOBS[request.match_info["id"]]
-    job["status"] = "done"
-    work(job)
+    job["status"] = "running"
+    job["until"] = time.monotonic() + (4 if "slow" in job["prompt"].rsplit("The user asks:\n", 1)[1] else 0)
+    return web.json_response({})
+
+
+async def message(request):
+    job = JOBS[request.match_info["id"]]
+    if "old add-on" in job["prompt"].rsplit("The user asks:\n", 1)[1]:
+        return web.json_response({"error": "not found"}, status=404)
+    if job["status"] != "running":
+        return web.json_response({"error": "it is over", "code": "not_running"}, status=409)
+    job["prompt"] += "\n" + (await request.json())["text"]
     return web.json_response({})
 
 
 async def show(request):
     job = JOBS[request.match_info["id"]]
+    if job["status"] == "running":
+        await asyncio.sleep(min(1, max(0, job["until"] - time.monotonic())))
+        if time.monotonic() >= job["until"]:
+            job["status"] = "done"
+            work(job)
     files = [{"path": f"out/{k}", "size": len(v)} for k, v in job["out"].items()]
     return web.json_response({"status": job["status"], "result": job.get("result", "Готово."), "files": files})
 
@@ -100,6 +117,7 @@ app.add_routes(
         web.put("/jobs/{id}/files/{path:.+}", upload),
         web.get("/jobs/{id}/files/{path:.+}", fetch),
         web.post("/jobs/{id}/start", start),
+        web.post("/jobs/{id}/messages", message),
         web.get("/jobs/{id}", show),
     ]
 )

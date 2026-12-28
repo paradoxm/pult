@@ -51,6 +51,7 @@ class Agent:
         self._headers = {"Authorization": f"Bearer {token}"}
         self._agent = agent
         self._model = model
+        self._job: str | None = None
 
     async def _call(self, method: str, path: str, raw: bool = False, **kwargs: Any) -> Any:
         timeout = aiohttp.ClientTimeout(total=WAIT + 20)
@@ -74,6 +75,22 @@ class Agent:
     async def _file(self, job_id: str, path: str) -> str:
         data = await self._call("GET", f"/jobs/{job_id}/files/{quote(path)}", raw=True)
         return data.decode("utf-8", "replace")
+
+    async def say(self, text: str, pictures: dict[str, bytes]) -> bool:
+        """Hand a message to the run under way. False: it is over, or this AI Agent cannot do it yet."""
+        if not (job_id := self._job):
+            return False
+        try:
+            for name, data in pictures.items():
+                await self._call("PUT", f"/jobs/{job_id}/files/{quote(f'pictures/{name}')}", data=data)
+            await self._call(
+                "POST",
+                f"/jobs/{job_id}/messages",
+                json={"text": f"The user adds while you work, as a part of the request:\n{text}"},
+            )
+        except AgentError:
+            return False
+        return True
 
     async def change(
         self, prompt: str, guide: str, files: dict[str, str], pictures: dict[str, bytes],
@@ -100,6 +117,7 @@ class Agent:
             for name, data in sent.items():
                 await self._call("PUT", f"/jobs/{job_id}/files/{quote(name)}", data=data)
             await self._call("POST", f"/jobs/{job_id}/start")
+            self._job = job_id
             for _ in range(MAX_POLLS):
                 state = await self._call("GET", f"/jobs/{job_id}?wait={WAIT}")
                 if state["status"] in ("done", "failed"):
@@ -123,6 +141,7 @@ class Agent:
                     )
             return str(state.get("result") or "").strip(), written
         finally:
+            self._job = None
             if not done:
                 try:
                     await self._call("POST", f"/jobs/{job_id}/cancel")

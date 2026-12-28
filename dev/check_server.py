@@ -125,6 +125,28 @@ async def main():
         if (await screen("pult/get"))["proposal"]:
             await screen("pult/decide", what="revert")
 
+        async def follow(first):
+            await screen("pult/ask", text=first)
+            await asyncio.sleep(1)
+            await screen("pult/ask", text="make light blue", pictures=[jpeg])
+            now = await screen("pult/get")
+            data = await settled()
+            await screen("pult/decide", what="revert")
+            return now, data
+
+        now, data = await follow("slow moon")
+        ok("a message joins the work under way", now["busy"] and not now["queued"] and [line["who"] for line in data["talk"][-3:]] == ["user", "user", "ai"], data["talk"][-3:])
+        ok("and both are done at once", "moon" in data["proposal"]["modules"] and data["proposal"]["theme"]["light"] == "#3aa0ff" and data["proposal"]["note"]["asked"] == ["slow moon", "make light blue"], data["proposal"]["note"])
+        now, data = await follow("slow moon, old add-on")
+        ok("with an older add-on it waits", now["busy"] and len(now["queued"]) == 1 and now["talk"][-1]["text"].startswith("slow"), now["queued"])
+        ok("and is done next, over the first", not data["queued"] and [line["who"] for line in data["talk"][-4:]] == ["user", "ai", "user", "ai"] and "moon" in data["proposal"]["modules"] and data["proposal"]["theme"]["light"] == "#3aa0ff", data["talk"][-4:])
+        await screen("pult/ask", text="slow, old add-on")
+        await asyncio.sleep(1)
+        await screen("pult/ask", text="and this")
+        await screen("pult/stop")
+        data = await settled()
+        ok("a stop drops what waits and keeps its words", not data["busy"] and not data["queued"] and [line["text"] for line in data["talk"][-2:]] == ["and this", "stop"], data["talk"][-3:])
+
         screen.last += 2
         for number, kind in ((screen.last - 1, {"type": "pult/ask", "text": "add a moon"}), (screen.last, {"type": "pult/stop"})):
             await screen.socket.send_json({"id": number, **kind})

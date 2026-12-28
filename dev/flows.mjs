@@ -134,6 +134,15 @@ export default async (page, panel) => {
   await page.screenshot({path: '/tmp/f5.png'});
   await press('Вернуть');
 
+  await ask('slow, old add-on');
+  await ask('and one more');
+  ok('a message sent meanwhile waits in sight', await panel.locator('.log').innerText().then(all => all.endsWith('and one more\n\nВозьмётся следующим') || all.endsWith('and one more\nВозьмётся следующим')), await panel.locator('.log').innerText());
+  await page.screenshot({path: '/tmp/f9.png'});
+  await page.waitForTimeout(5000);
+  data = await get();
+  ok('and is done after', !data.busy && !data.queued.length && data.talk.at(-2).text === 'and one more');
+  if (data.proposal) await press('Вернуть');
+
   await ask('refused once');
   data = await get();
   ok('an impossible layout goes back to the AI once', !!data.proposal && ids(data.proposal).includes('moon'), data.error);

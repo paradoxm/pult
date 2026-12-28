@@ -18,7 +18,7 @@ const WORDS = {
     noToken: 'AI Agent is found, but has no key. Set api_token in its configuration and restart the add-on',
     up: 'Up', down: 'Down', toLeft: 'Left', toRight: 'Right', left: 'Earlier', right: 'Later', narrower: 'Narrower', wider: 'Wider', lower: 'Lower', taller: 'Taller',
     remove: 'Remove', sure: 'Do it?', code: 'Code', menu: 'Menu', loading: 'Loading…', failed: 'Could not load the dashboard',
-    decide: 'Keep it?', tight: (name, over) => `“${name}” does not fit: ${over} px are cut off at the bottom`, unsent: 'Not sent: no connection to Home Assistant', stale: 'The dashboard was changed on another screen. Here is the new one, try again'},
+    decide: 'Keep it?', tight: (name, over) => `“${name}” does not fit: ${over} px are cut off at the bottom`, queued: 'Will be done next', unsent: 'Not sent: no connection to Home Assistant', stale: 'The dashboard was changed on another screen. Here is the new one, try again'},
   ru: {ai: 'Агент ИИ', close: 'Закрыть', hello: 'Скажите, что изменить: добавить виджет, переставить, перекрасить, нарисовать новый.',
     events: {keep: 'Оставлено', revert: 'Возвращено как было', undo: 'Отменено', stop: 'Остановлено'}, ask: 'Что изменить?', keep: 'Оставить', revert: 'Вернуть', undo: 'Отменить', edit: 'Правка', done: 'Готово',
     proposed: 'предложено', broken: 'Модуль не работает', fix: 'Попросить ИИ починить', stop: 'Стоп', send: 'Отправить', attach: 'Прикрепить картинку', dropShot: 'Убрать картинку', shots: count => (count > 1 ? `Картинок: ${count}` : 'Картинка'), badShot: 'Этот файл не открывается как картинка', manyShots: 'За раз можно не больше трёх картинок',
@@ -26,7 +26,7 @@ const WORDS = {
     noToken: 'AI Agent найден, но в нём нет ключа. Задайте api_token в его конфигурации и перезапустите аддон',
     up: 'Вверх', down: 'Вниз', toLeft: 'Влево', toRight: 'Вправо', left: 'Раньше', right: 'Позже', narrower: 'Уже', wider: 'Шире', lower: 'Ниже', taller: 'Выше',
     remove: 'Убрать', sure: 'Выполнить?', code: 'Код', menu: 'Меню', loading: 'Загрузка…', failed: 'Не удалось загрузить дашборд',
-    decide: 'Оставить?', tight: (name, over) => `«${name}» не помещается: снизу срезано ${over} px`, unsent: 'Не отправлено: нет связи с Home Assistant', stale: 'Дашборд изменили на другом экране. Теперь показан свежий, повторите правку'},
+    decide: 'Оставить?', tight: (name, over) => `«${name}» не помещается: снизу срезано ${over} px`, queued: 'Возьмётся следующим', unsent: 'Не отправлено: нет связи с Home Assistant', stale: 'Дашборд изменили на другом экране. Теперь показан свежий, повторите правку'},
 };
 
 const CLIP = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.500l-8.300 8.300a5 5 0 0 1-7.100-7.100l8.800-8.800a3.400 3.400 0 0 1 4.800 4.800l-8.700 8.700a1.700 1.700 0 0 1-2.400-2.400l7.900-7.900"/></svg>';
@@ -717,7 +717,7 @@ class PultPanel extends HTMLElement {
     this.form = el('form', {onsubmit: async event => {
       event.preventDefault();
       const text = this.input.value.trim(), {pictures} = this;
-      if ((!text && !pictures.length) || this.data.busy || this.shrinking) return;
+      if ((!text && !pictures.length) || this.shrinking) return;
       this.input.value = '';
       this.pictures = [];
       this.drawShots();
@@ -789,13 +789,15 @@ class PultPanel extends HTMLElement {
     // After a restart the conversation is gone, and the proposal still remembers its own part.
     const talk = data.talk.length || !note ? data.talk
       : [...note.asked.map(text => ({who: 'user', text})), {who: 'ai', text: note.said}];
-    const lines = talk.map(({who, text, pictures}) => line(who, who === 'event' ? w.events[text]
-      : [pictures?.length && `▣ ${w.shots(pictures.length)}`, text].filter(Boolean).join('\n')));
+    const say = ({who, text, pictures}) => line(who, who === 'event' ? w.events[text]
+      : [pictures?.length && `▣ ${w.shots(pictures.length)}`, text].filter(Boolean).join('\n'));
+    const lines = talk.map(say);
     if (!data.ai) lines.push(line('ai', data.token_missing ? w.noToken : w.noAi));
     else if (!lines.length) lines.push(line('ai', w.hello));
     if (data.busy) {
       lines.push(line('ai now', data.said || w.thinking),
         el('button', {className: 'stop', textContent: w.stop, onclick: () => this.send({type: 'pult/stop'})}));
+      if (data.queued.length) lines.push(...data.queued.map(say), line('event', w.queued));
     }
     const restyled = waiting && !same(this.data.current.theme, this.view.theme);
     for (const {spec, over, frame} of waiting ? this.widgets.filter(widget => (widget.proposed || restyled) && !widget.failed && widget.over > 3) : []) {
@@ -809,7 +811,7 @@ class PultPanel extends HTMLElement {
     this.choice.hidden = !waiting;
     this.form.hidden = !data.ai;
     this.shots.hidden = !data.ai || !this.pictures.length;
-    this.go.disabled = !!(data.busy || this.shrinking);
+    this.go.disabled = !!this.shrinking;
   }
 
   async send(message) {

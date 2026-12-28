@@ -29,6 +29,7 @@ lights blue"*. The change appears on the screen, marked as proposed, with two bu
 - **Everything on the page is a module**: one small JavaScript file that you or the AI can change.
 - **Undo.** The last 50 versions are kept.
 - **Show it.** Paste a screenshot with an arrow on it (Ctrl+V) or attach a picture: *"make this one smaller"*.
+- **Add while it works.** Send the next message without waiting: the AI takes it in as it goes, or right after.
 - **It remembers.** *"Bigger"*, *"no, the other one"*, an answer to its question: the AI knows what you talked
   about, also after a restart.
 - **One look.** *"Give everything a thin frame"*, *"rounder"*: the look belongs to the whole dashboard, and the next

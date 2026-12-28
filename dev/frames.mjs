@@ -13,7 +13,7 @@ export default async (page, panel) => {
     add('light.plain', 'on', {supported_color_modes: ['onoff']});
     add('sensor.when', '2026-12-28T10:00:00+00:00', {device_class: 'timestamp'});
     add('sensor.ip', '10.10.2.20'); add('sensor.empty', ''); add('sensor.number', '21.5');
-    const hass = {states, callService: async (domain, service, data, target) => { calls.push([service, target.entity_id]); }};
+    const hass = {states, callService: async (domain, service, data, target) => { calls.push([service, String(target.entity_id)]); }};
     const {runtime, font, view, w, data} = panel;
     const stand = {hass, runtime, font, view, w, data, lang: 'ru'};
     const frames = [];
@@ -34,6 +34,13 @@ export default async (page, panel) => {
     const call = `new RTCPeerConnection({iceServers: [{urls: 'stun:127.0.0.1:34780'}]})`;
     const dial = `const c = ${call}; c.createDataChannel('x'); c.createOffer().then(o => c.setLocalDescription(o));`;
     make({l: ['light.gone', 'light.a', 'light.c']}, run(`api.call('l', 'toggle', {}, ctx.l.findIndex(item => item.id === 'light.a'));`));
+    add('cover.blind', 'open', {device_class: 'blind'}); add('cover.gate', 'closed', {device_class: 'gate'});
+    const asked = [], confirm = window.confirm;
+    window.confirm = text => { asked.push(text); return false; };
+    hass.callWS = async message => (message.type === 'call_service' ? {response: {[message.target.entity_id]: {forecast: [1]}}} : {'light.a': [{lu: 1, s: 'on'}]});
+    add('weather.home', 'sunny');
+    const all = make({l: ['light.gone', 'light.a', 'light.c'], b: 'cover.blind', g: 'cover.gate', w: 'weather.home'}, run(`api.call('l', 'turn_off', {}, 'all'); api.call('b', 'open_cover'); api.call('g', 'open_cover');
+      Promise.all([api.ask('w', 'get_forecasts', {type: 'daily'}), api.ask('l', 'turn_on', {}, 1), api.states('l', 24, 1)]).then(answers => say(JSON.stringify(answers)));`));
     const direct = make({}, run(`try { ${dial} say('made'); } catch (error) { say(error.name); }`));
     const xml = `<!DOCTYPE d [<!ENTITY e "<iframe xmlns='http://www.w3.org/1999/xhtml' s&#114;cdoc='x'/>">]><d>&e;</d>`;
     const nested = [
@@ -46,7 +53,9 @@ export default async (page, panel) => {
     ].map(way => make({}, run(`const html = ${JSON.stringify(`<script>${dial.replaceAll('"', "'")}</script>`)}; try { ${way} say('made'); } catch (error) { say('stopped'); }`)));
     const lamp = make({light: 'light.plain'}, data.builtin.light.replace('svg.onkeydown = ', 'setTimeout(() => { svg.onkeydown({key: "ArrowUp"}); svg.onkeydown({key: "ArrowDown"}); }, 900); svg.onkeydown = '));
     await new Promise(done => setTimeout(done, 4000));
+    window.confirm = confirm;
     const result = {
+      all: all.said, asked,
       calls, direct: direct.said, nested: nested.map(widget => widget.said.join()), lamp: lamp.failed,
       numbers: ['when', 'ip', 'empty', 'number'].map(id => lamp.entity(`sensor.${id}`).num),
     };
@@ -66,6 +75,9 @@ export default async (page, panel) => {
   ok('a page taken out and put back works', back.count > 5 && back.failed === 0, back);
   ok('and listens once', back.listeners === 1, back);
   ok('a command goes to the entity that was touched', seen.calls.some(call => call.join() === 'toggle,light.a') && !seen.calls.some(call => call[1] === 'light.gone'), seen.calls);
+  ok('one command goes to the whole list', seen.calls.some(call => call.join() === 'turn_off,light.a,light.c'), seen.calls);
+  ok('a blind moves at once, a gate asks', seen.calls.some(call => call[1] === 'cover.blind') && !seen.calls.some(call => call[1] === 'cover.gate') && seen.asked.length === 1, seen.asked);
+  ok('a module gets a forecast and states, and no more', seen.all.join() === '[{"forecast":[1]},null,[[1000,"on"]]]', seen.all);
   ok('up and down on a plain lamp are on and off', seen.calls.filter(call => call[1] === 'light.plain').map(call => call[0]).join() === 'turn_on,turn_off', seen);
   ok('a module cannot make a call', seen.direct.join() === 'ReferenceError', seen.direct);
   ok('nor from a frame of its own', seen.nested.every(said => said === 'stopped'), seen.nested);

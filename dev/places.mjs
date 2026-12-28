@@ -31,6 +31,11 @@ export default async (page, panel) => {
 
   const host = await at('w3').boundingBox(), over = await at('over').boundingBox();
   ok('a button sits in the corner of another widget', Math.abs(over.x + over.width - host.x - host.width) < 2 && Math.abs(over.y - host.y) < 2, JSON.stringify([host, over]));
+  const {theme} = await page.evaluate(async () => (await document.querySelector('home-assistant').hass.callWS({type: 'pult/get'})).current);
+  await panel.evaluate(node => { node.view.theme = {...node.view.theme, surface: '#112233', edge: '2px solid red', pad: '16px'}; node.draw(); });
+  const box = id => at(id).evaluate(node => { const css = getComputedStyle(node); return [css.backgroundColor, css.borderTopWidth, css.paddingTop].join('|'); });
+  ok('a common look leaves a small button on another alone', await box('w3') === 'rgb(17, 34, 51)|2px|16px' && await box('over') === 'rgba(0, 0, 0, 0)|0px|0px', [await box('w3'), await box('over')].join(' '));
+  await panel.evaluate((node, theme) => { node.view.theme = theme; node.draw(); }, theme);
   const main = await panel.locator('main').boundingBox(), spot = await at('spot').boundingBox();
   ok('a placed widget stands in its column', Math.abs(spot.x + spot.width - (main.x + main.width - 20)) < 20, JSON.stringify([main, spot]));
   ok('a condition keeps a widget off the screen', !await at('when').isVisible());

@@ -20,6 +20,8 @@ try {
   const panel = page.locator('pult-panel');
   await panel.locator('.widget').first().waitFor({timeout: 15000});
   await page.waitForTimeout(2000);
+  // Its messages lie over the lower edge and take the touches.
+  await page.evaluate(() => document.querySelector('home-assistant').shadowRoot.querySelector('notification-manager')?.remove());
   if (script) await (await import(pathToFileURL(resolve(script)))).default(page, panel);
 } catch (error) { console.log('failed:', String(error).slice(0, 500)); }
 await page.screenshot({path: out});

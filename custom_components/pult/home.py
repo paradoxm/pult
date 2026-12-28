@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, State
 from homeassistant.helpers import (
     area_registry as ar,
     device_registry as dr,
@@ -15,15 +16,53 @@ from homeassistant.helpers import (
 ALERTS = {"door", "window", "opening", "garage_door", "moisture", "smoke", "gas", "problem"}
 
 
-def entities(hass: HomeAssistant) -> list[dict[str, Any]]:
-    """The entities a person would put on a dashboard: no hidden, no service ones."""
+# What a widget can be told to do. Other attributes are given by name only: some hold places and keys.
+ABILITY = re.compile(
+    r"(min|max|supported|available)_.*|.*_(modes?|types|step|action|features)|min|max|step|mode|options"
+    r"|(source|sound_mode|effect|fan_speed|activity)_list"
+    r"|current_position|percentage|assumed_state"
+)
+
+
+# Service entities whose state is a plain setting. Others may tell an address, a network or a serial number.
+PLAIN = ("binary_sensor", "button", "number", "select", "switch", "update")
+
+
+def _is_private(state: State, entry: er.RegistryEntry | None) -> bool:
+    if state.domain == "text" and state.attributes.get("mode") == "password":
+        return True
+    service = entry and entry.entity_category
+    return bool(service) and state.domain not in PLAIN and "unit_of_measurement" not in state.attributes
+
+
+def abilities(hass: HomeAssistant) -> list[dict[str, Any]]:
+    """The attributes of every entity, for the AI to look one up in."""
+    registry = er.async_get(hass)
+    found = []
+    for state in hass.states.async_all():
+        entry = registry.async_get(state.entity_id)
+        if entry and entry.hidden_by:
+            continue
+        shown = {
+            key: value if ABILITY.fullmatch(str(key)) and len(str(value)) <= 1500 else "…"
+            for key, value in state.attributes.items()
+            if key not in ("friendly_name", "icon", "entity_picture", "access_token")
+        }
+        found.append({"id": state.entity_id, "attributes": shown})
+    return found
+
+
+def entities(hass: HomeAssistant, service: bool = False) -> list[dict[str, Any]]:
+    """The entities a person would put on a dashboard: no hidden and, unless asked, no service ones."""
     areas, devices, registry = ar.async_get(hass), dr.async_get(hass), er.async_get(hass)
     found = []
     for state in hass.states.async_all():
         entry = registry.async_get(state.entity_id)
-        if entry and (entry.hidden_by or entry.entity_category):
-            # A battery is a service entity, and yet the one people want to hear about.
-            if entry.hidden_by or state.attributes.get("device_class") != "battery":
+        if entry and entry.hidden_by:
+            continue
+        # A battery is a service entity, and yet the one people want to hear about.
+        if entry and entry.entity_category and state.attributes.get("device_class") != "battery":
+            if not service:
                 continue
         area_id = entry.area_id if entry else None
         if entry and not area_id and entry.device_id:
@@ -33,7 +72,7 @@ def entities(hass: HomeAssistant) -> list[dict[str, Any]]:
         item = {
             "id": state.entity_id,
             "name": state.name,
-            "state": state.state[:60],
+            "state": "…" if _is_private(state, entry) else state.state[:60],
             "area": area.name if area else None,
             "area_id": area.id if area else None,
             "floor_id": area.floor_id if area else None,

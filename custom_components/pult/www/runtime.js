@@ -25,11 +25,16 @@ const pult = (() => {
     // A touch in any frame wakes the panel, so whether it was in this one is only known here.
     open: id => { if (navigator.userActivation?.isActive !== false) send({type: 'open', id}); },
     close: () => send({type: 'close'}),
-    history: (slot, hours = 24, index = 0) => new Promise(resolve => {
-      waiting.set(++asked, resolve);
-      send({type: 'history', slot, hours, index, ask: asked});
-    }),
+    history: (slot, hours = 24, index = 0) => question('history', {slot, hours, index}),
   };
+
+  const question = (type, more) => new Promise(resolve => {
+    waiting.set(++asked, resolve);
+    send({type, ...more, ask: asked});
+  });
+  api.states = (slot, hours = 24, index = 0) => question('history', {slot, hours, index, text: true});
+  api.statistics = (slot, days = 30, period = 'day', index = 0) => question('statistics', {slot, days, period, index});
+  api.ask = (slot, what, data = {}, index = 0) => question('ask', {slot, what, data, index});
 
   // The largest size at which the text of a node fits its width, from max down to min.
   api.fit = (node, max, min = 16) => {
@@ -43,10 +48,7 @@ const pult = (() => {
     node.style.textOverflow = '';
   };
 
-  api.image = (slot, index = 0) => new Promise(resolve => {
-    waiting.set(++asked, resolve);
-    send({type: 'image', slot, index, ask: asked});
-  });
+  api.image = (slot, index = 0) => question('image', {slot, index});
 
   const draw = () => {
     if (!spec || !latest) return;
@@ -67,6 +69,16 @@ const pult = (() => {
       update?.(ctx);
       send({type: 'drawn'});
     } catch (error) { fail(error); }
+  };
+
+  // How much of the drawing is cut off at the bottom, told when it changes.
+  let over = 0, later;
+  const measure = () => {
+    clearTimeout(later);
+    later = setTimeout(() => {
+      const {scrollHeight, clientHeight} = document.getElementById('root');
+      if (clientHeight && over !== scrollHeight - clientHeight) send({type: 'over', px: over = scrollHeight - clientHeight});
+    }, 400);
   };
 
   addEventListener('message', ({source, data}) => {
@@ -90,6 +102,8 @@ const pult = (() => {
       const style = document.createElement('style');
       style.textContent = definition.css || '';
       document.head.append(style);
+      new MutationObserver(measure).observe(document.getElementById('root'), {subtree: true, childList: true, characterData: true, attributes: true});
+      addEventListener('resize', measure);
       // Sizes are measured from the text, so the first drawing waits for the font.
       const font = getComputedStyle(document.body).fontFamily;
       const faces = ['', 'italic '].map(slant => document.fonts.load(`${slant}16px ${font}`, 'aя'));

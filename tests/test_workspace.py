@@ -203,3 +203,56 @@ def test_a_revision_tells_dashboards_apart(files):
     same, other = files.load(), {**files.load(), "layout": layout(w=5)}
     assert workspace.revision(same) == workspace.revision(files.load())
     assert workspace.revision(same) != workspace.revision(other)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"place": {"on": "b", "at": "top", "size": [50, 50], "ofset": [1, 1]}},
+        {"show": {"entity": "light.a", "state": "on", "attribute": "x"}},
+        {"colour": "red"},
+    ],
+)
+def test_the_ai_is_told_of_a_field_nobody_reads(files, change):
+    odd = list(change.get("place") or change.get("show") or change)[-1]
+    with pytest.raises(Invalid, match=odd):
+        workspace.check_fields(layout(**change))
+    workspace.check_fields(layout(look={"surface": "#111"}, place={"x": 1, "y": 1}))
+
+
+def test_a_look_is_only_values(files):
+    files.check({**files.load(), "layout": layout(look={"surface": "linear-gradient(#111, #000)"})})
+    with pytest.raises(Invalid, match="look"):
+        files.check({**files.load(), "layout": layout(look={"surface": "url(https://x)"})})
+
+
+def test_a_style_is_kept_and_undone_with_the_rest(files):
+    old = files.load()
+    assert "style" not in old
+    files.save({**old, "style": "Rounder."})
+    assert files.load()["style"] == "Rounder."
+    files.undo()
+    assert files.load() == old
+    with pytest.raises(Invalid, match="style"):
+        files.check({**old, "style": "x" * 9000})
+
+
+def test_the_conversation_outlives_a_restart(files):
+    assert files.load_talk() == []
+    files.save_talk([{"who": "user", "text": "сделай крупнее"}])
+    assert Workspace(files.current.parent).load_talk()[0]["text"] == "сделай крупнее"
+    files.talk.write_text("{")
+    assert files.load_talk() == []
+
+
+def test_an_odd_field_from_before_does_not_stop_the_ai(files):
+    old = layout(title="Hall")
+    workspace.check_fields(layout(title="Hall", w=3), old)
+    with pytest.raises(Invalid, match="colour"):
+        workspace.check_fields(layout(title="Hall", colour="red"), old)
+
+
+@pytest.mark.parametrize("text", ["null", "{}", '["x"]', '[{"who": 1, "text": "a"}]'])
+def test_a_conversation_of_a_wrong_shape_is_forgotten(files, text):
+    files.talk.write_text(text)
+    assert files.load_talk() == []

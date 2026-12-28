@@ -11,14 +11,16 @@ const FONT = Promise.all(['normal', 'italic'].map(async style => {
 })).then(rules => rules.join('')).catch(() => '');
 
 const WORDS = {
-  en: {ask: 'What should change?', keep: 'Keep', revert: 'Put back', undo: 'Undo', edit: 'Edit', done: 'Done',
+  en: {ai: 'AI', close: 'Close', hello: 'Tell me what to change: add a widget, move one, repaint, draw a new one.',
+    events: {keep: 'Kept', revert: 'Put back', undo: 'Undone', stop: 'Stopped'}, ask: 'What should change?', keep: 'Keep', revert: 'Put back', undo: 'Undo', edit: 'Edit', done: 'Done',
     proposed: 'proposed', broken: 'This module does not work', fix: 'Ask AI to fix it', stop: 'Stop', send: 'Send',
     thinking: 'Drawing…', noAi: 'Install the AI Agent add-on to change the dashboard by talking',
     noToken: 'AI Agent is found, but has no key. Set api_token in its configuration and restart the add-on',
     left: 'Earlier', right: 'Later', narrower: 'Narrower', wider: 'Wider', lower: 'Lower', taller: 'Taller',
     remove: 'Remove', sure: 'Do it?', code: 'Code', menu: 'Menu', loading: 'Loading…', failed: 'Could not load the dashboard',
     decide: 'Keep it?'},
-  ru: {ask: 'Что изменить?', keep: 'Оставить', revert: 'Вернуть', undo: 'Отменить', edit: 'Правка', done: 'Готово',
+  ru: {ai: 'ИИ', close: 'Закрыть', hello: 'Скажите, что изменить: добавить виджет, переставить, перекрасить, нарисовать новый.',
+    events: {keep: 'Оставлено', revert: 'Возвращено как было', undo: 'Отменено', stop: 'Остановлено'}, ask: 'Что изменить?', keep: 'Оставить', revert: 'Вернуть', undo: 'Отменить', edit: 'Правка', done: 'Готово',
     proposed: 'предложено', broken: 'Модуль не работает', fix: 'Попросить ИИ починить', stop: 'Стоп', send: 'Отправить',
     thinking: 'Рисую…', noAi: 'Чтобы менять дашборд словами, установите аддон AI Agent',
     noToken: 'AI Agent найден, но в нём нет ключа. Задайте api_token в его конфигурации и перезапустите аддон',
@@ -26,6 +28,8 @@ const WORDS = {
     remove: 'Убрать', sure: 'Выполнить?', code: 'Код', menu: 'Меню', loading: 'Загрузка…', failed: 'Не удалось загрузить дашборд',
     decide: 'Оставить?'},
 };
+
+const SPARK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 3c.7 5 2.500 7.300 8 8-5.500.7-7.300 3-8 8-.7-5-2.500-7.300-8-8 5.500-.7 7.300-3 8-8zM19 15c.3 2 1 2.700 3 3-2 .3-2.700 1-3 3-.3-2-1-2.700-3-3 2-.3 2.700-1 3-3z"/></svg>';
 
 // A door must not open because a widget has a bug: these ask the person each time.
 const CONFIRM = new Set(['lock', 'alarm_control_panel', 'cover', 'valve', 'lawn_mower', 'siren']);
@@ -44,7 +48,7 @@ const frameHtml = (runtime, font, theme, source) => `<!doctype html><html><head>
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:">
 <style id="theme">${themeCss(theme)}</style>
 <style>${font}*{box-sizing:border-box;margin:0}html,body,#root{height:100%;overflow:hidden}
-body{background:transparent;color:var(--fg);font:500 16px/1.25 var(--font);-webkit-tap-highlight-color:transparent;user-select:none}
+:root{color-scheme:dark;background:var(--bg)}body{background:transparent;color:var(--fg);font:500 16px/1.25 var(--font);-webkit-tap-highlight-color:transparent;user-select:none}
 button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;min-width:44px;min-height:44px}
 button:focus-visible{outline:2px solid var(--ai);outline-offset:-2px}svg{display:block;overflow:visible}[hidden]{display:none!important}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}</style></head>
@@ -219,8 +223,7 @@ class PultPanel extends HTMLElement {
     this.themeStyle = el('style');
     this.nav = el('nav');
     this.grid = el('main');
-    this.bar = el('footer');
-    root.append(this.themeStyle, this.nav, this.grid, this.bar);
+    root.append(this.themeStyle, this.nav, this.grid, ...this.buildChat());
     this.grid.textContent = this.w.loading;
     [this.runtime, this.font] = await Promise.all([RUNTIME, FONT]);
     if (!document.getElementById('pult-font')) document.head.append(el('style', {id: 'pult-font', textContent: this.font}));
@@ -231,7 +234,7 @@ class PultPanel extends HTMLElement {
   subscribe() {
     this.unsubscribe = this.hass.connection.subscribeMessage(event => {
       if (event.type === 'changed') this.load();
-      if (event.type === 'progress') { this.data.said = event.text; this.drawBar(); }
+      if (event.type === 'progress') { this.data.said = event.text; this.drawChat(); }
     }, {type: 'pult/subscribe'});
     this.unsubscribe.catch(() => { this.unsubscribe = null; });
   }
@@ -266,12 +269,21 @@ class PultPanel extends HTMLElement {
     if (this.data.proposal && this.shown !== this.data.proposal.note.said) {
       this.shown = this.data.proposal.note.said;
       const touched = page => page.widgets.some(spec => this.isProposed(spec));
+      this.chatOpen = this.reveal = true;
       if (!touched(pages.find(page => page.id === this.page))) this.page = pages.find(touched)?.id ?? this.page;
     }
     this.themeStyle.textContent = themeCss(this.view.theme).replace(':root', ':host');
     this.drawNav();
     this.drawGrid();
-    this.drawBar();
+    this.drawChat();
+    this.showProposed();
+  }
+
+  /** A new proposal is brought into view, clear of the window that covers a corner. */
+  showProposed() {
+    if (!this.reveal) return;
+    this.reveal = false;
+    this.widgets.find(widget => widget.proposed)?.node.scrollIntoView({block: 'start'});
   }
 
   drawNav() {
@@ -342,53 +354,82 @@ class PultPanel extends HTMLElement {
     return cover;
   }
 
-  drawBar() {
+  /** The button in the corner and the conversation it opens. Built once, so that a draft is never lost. */
+  buildChat() {
+    const {w} = this;
+    this.spark = el('button', {className: 'spark', innerHTML: SPARK, onclick: () => this.openChat(!this.chatOpen)});
+    this.log = el('div', {className: 'log', role: 'log', tabIndex: 0});
+    this.choice = el('div', {className: 'choice'},
+      el('button', {className: 'keep', textContent: w.keep, onclick: () => this.decide('keep')}),
+      el('button', {textContent: w.revert, onclick: () => this.decide('revert')}));
+    this.input = el('input', {placeholder: w.ask, ariaLabel: w.ask, maxLength: 4000, enterKeyHint: 'send'});
+    this.go = el('button', {textContent: '➤', ariaLabel: w.send});
+    this.form = el('form', {onsubmit: event => {
+      event.preventDefault();
+      const text = this.input.value.trim();
+      if (!text || this.data.busy) return;
+      this.input.value = '';
+      this.ask(text);
+    }}, this.input, this.go);
+    this.chat = el('section', {role: 'dialog', ariaLabel: w.ai, hidden: true, onkeydown: event => {
+      if (event.key === 'Escape') { this.openChat(false); this.spark.focus(); }
+    }}, el('header', {}, el('b', {textContent: w.ai}),
+      el('button', {textContent: '✕', ariaLabel: w.close, onclick: () => { this.openChat(false); this.spark.focus(); }})),
+    this.log, this.choice, this.form);
+    return [this.chat, this.spark];
+  }
+
+  openChat(open) {
+    this.chatOpen = open;
+    this.drawChat();
+    if (open) {
+      this.log.scrollTop = this.log.scrollHeight;
+      // On a phone the keyboard would cover the proposal somebody came to look at.
+      if (!this.data.proposal) this.input.focus();
+    }
+  }
+
+  drawChat() {
     const {data, w} = this;
-    const admin = this.hass.user?.is_admin;
-    this.bar.hidden = !admin;
-    if (!admin) return;
-    const draft = this.bar.querySelector('input')?.value || '';
-    const focused = this.shadowRoot.activeElement?.tagName === 'INPUT';
-    const rows = [];
+    const admin = !!this.hass.user?.is_admin;
+    const waiting = !!data.proposal && !data.busy;
+    this.spark.hidden = !admin;
+    this.chat.hidden = !admin || !this.chatOpen;
+    this.spark.classList.toggle('busy', !!data.busy);
+    this.spark.classList.toggle('waiting', waiting);
+    this.spark.ariaLabel = waiting ? `${w.ai}. ${w.decide}` : w.ai;
+    this.spark.ariaExpanded = String(!!this.chatOpen);
+    const line = (who, text) => el('p', {className: who, textContent: text});
+    const {note} = data.proposal || {};
+    // After a restart the conversation is gone, and the proposal still remembers its own part.
+    const talk = data.talk.length || !note ? data.talk
+      : [...note.asked.map(text => ({who: 'user', text})), {who: 'ai', text: note.said}];
+    const lines = talk.map(({who, text}) => line(who, who === 'event' ? w.events[text] : text));
+    if (!data.ai) lines.push(line('ai', data.token_missing ? w.noToken : w.noAi));
+    else if (!lines.length) lines.push(line('ai', w.hello));
     if (data.busy) {
-      rows.push(el('div', {className: 'talk'}, el('p', {textContent: data.said || w.thinking}),
-        el('button', {textContent: w.stop, onclick: () => this.hass.callWS({type: 'pult/stop'})})));
-    } else if (data.proposal) {
-      const {note} = data.proposal;
-      rows.push(el('div', {className: 'talk'},
-        el('p', {}, el('small', {textContent: `«${note.asked.at(-1)}»`}), el('b', {textContent: `${data.error || note.said} ${w.decide}`})),
-        el('button', {className: 'keep', textContent: w.keep, onclick: () => this.decide('keep')}),
-        el('button', {textContent: w.revert, onclick: () => this.decide('revert')})));
-    } else if (data.error || data.said) {
-      rows.push(el('div', {className: 'talk' + (data.error ? ' error' : '')}, el('p', {textContent: data.error || data.said})));
+      lines.push(line('ai now', data.said || w.thinking),
+        el('button', {className: 'stop', textContent: w.stop, onclick: () => this.send({type: 'pult/stop'})}));
     }
-    if (!data.ai) {
-      rows.push(el('p', {className: 'hint', textContent: data.token_missing ? w.noToken : w.noAi}));
-    } else {
-      const input = el('input', {placeholder: w.ask, ariaLabel: w.ask, value: draft, maxLength: 4000, enterKeyHint: 'send', disabled: data.busy});
-      const form = el('form', {className: data.busy ? 'busy' : '', onsubmit: event => {
-        event.preventDefault();
-        const text = input.value.trim();
-        if (text) { input.value = ''; this.ask(text); }
-      }}, input, el('button', {textContent: '➤', ariaLabel: w.send, disabled: data.busy}));
-      rows.push(form);
-      this.bar.replaceChildren(...rows);
-      if (focused) input.focus();
-      return;
-    }
-    this.bar.replaceChildren(...rows);
+    if (this.failure) lines.push(line('error', this.failure));
+    this.log.replaceChildren(...lines);
+    this.log.scrollTop = this.log.scrollHeight;
+    this.choice.hidden = !waiting;
+    this.form.hidden = !data.ai;
+    this.go.disabled = !!data.busy;
   }
 
   async send(message) {
+    this.failure = '';
     try {
       await this.hass.callWS(message);
     } catch (error) {
-      this.data.error = error.message;
-      this.drawBar();
+      this.failure = error.message;
+      this.openChat(true);
     }
   }
 
-  ask(text) { return this.send({type: 'pult/ask', text, page: this.page}); }
+  ask(text) { this.openChat(true); return this.send({type: 'pult/ask', text, page: this.page}); }
   decide(what) { return this.send({type: 'pult/decide', what}); }
   save() { this.drawGrid(); return this.send({type: 'pult/save', layout: this.view.layout}); }
 }

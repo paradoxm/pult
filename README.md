@@ -4,7 +4,7 @@
 
 ![Pult](docs/pult.png)
 
-Type *"add a temperature graph for the bedroom"*, *"swap the music and the heating"* or *"make the
+Press the AI button in the corner and type *"add a temperature graph for the bedroom"*, *"swap the music and the heating"* or *"make the
 lights blue"*. The change appears on the screen, marked as proposed, with two buttons: **Keep** and
 **Put back**. If there is no widget for what you want, the AI draws one.
 
@@ -36,7 +36,9 @@ Home Assistant and lives in **Settings → Marketplace**, no longer in the sideb
 
    Or by hand: **Settings → Marketplace → Add from link**, paste `https://github.com/paradoxm/pult`.
 2. Adding it only puts it on the list. Open the page of Pult there and press **Install**.
-3. **Settings → Devices & services → Add integration → Pult**, and confirm. Pult then appears in the sidebar.
+3. **Settings → Devices & services → Add integration → Pult**, and confirm.
+4. Open **Pult** in the sidebar on the left. Reload the page if it is not there yet. Press the round
+   AI button in the corner and say what to change.
 
 ### Update
 
@@ -54,8 +56,8 @@ runs Claude Code or Google Antigravity on your own subscription.
 2. In its **Configuration** set `api_token`: invent any 16 or more letters and digits. Save and
    restart the add-on.
 
-That is all. The settings of the Pult integration say whether AI Agent is found and connected. Pult asks the Supervisor for the add-on's address and this token by itself, and there is
-no port to open. Only if AI Agent runs on another machine, enter its address, such as
+That is all. The settings of the Pult integration say whether AI Agent is found and connected. Pult
+asks the Supervisor for the add-on's address and this token by itself, and there is no port to open. Only if AI Agent runs on another machine, enter its address, such as
 `http://192.168.1.10:7682`, and the same token in the settings of the Pult integration.
 
 The model is `opus` by default, which always means the newest Claude Opus. Only administrators can

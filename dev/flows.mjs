@@ -4,8 +4,9 @@ export default async (page, panel) => {
   const get = () => page.evaluate(() => document.querySelector('home-assistant').hass.callWS({type: 'pult/get'}));
   const state = id => page.evaluate(id => document.querySelector('home-assistant').hass.states[id], id);
   const ask = async text => {
-    await panel.locator('footer input').fill(text);
-    await panel.locator('footer input').press('Enter');
+    if (!await panel.locator('section').isVisible()) await panel.locator('.spark').click();
+    await panel.locator('form input').fill(text);
+    await panel.locator('form input').press('Enter');
     await page.waitForTimeout(1500);
   };
   const press = async name => { await panel.getByRole('button', {name, exact: true}).click(); await page.waitForTimeout(900); };
@@ -27,7 +28,7 @@ export default async (page, panel) => {
   let data = await get();
   ok('a request becomes a proposal', !!data.proposal && !ids(data.current).includes('moon'), data.error);
   await page.screenshot({path: '/tmp/f2.png'});
-  await panel.locator('[data-id=w3] iframe').click({position: {x: 280, y: 200}, timeout: 4000});
+  await panel.locator('[data-id=w3] iframe').click({position: {x: 100, y: 200}, timeout: 4000});
   await page.waitForTimeout(600);
   ok('a proposed dashboard still controls nothing', (await state(bound)).state === 'on');
   await press('Вернуть');
@@ -63,6 +64,10 @@ export default async (page, panel) => {
   ok('a module that opens another page is shut', await panel.locator('.broken').count() === 1);
   await press('Вернуть');
 
+  const said = await panel.locator('.log').innerText();
+  ok('the window keeps the conversation', ['add a moon', 'Оставлено', 'escape'].every(text => said.includes(text)), said);
+  await panel.getByRole('button', {name: 'Закрыть'}).click();
+  ok('and closes', !await panel.locator('section').isVisible());
   await press('Правка');
   await panel.locator('.pick').nth(2).click();
   await panel.getByRole('button', {name: 'Позже'}).click();

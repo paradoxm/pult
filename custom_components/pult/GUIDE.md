@@ -67,6 +67,9 @@ An instrument from the near future: pure black, thin luminous arcs and lines, la
 - Any word may be long, and in another language longer: `api.fit(node, max, min)` gives a node with
   `white-space: nowrap; overflow: hidden` the largest font that fits its width. Call it after setting the
   text. Clipped text needs `line-height` 1.25 or more, or letters lose their tails.
+- A photograph fills the widget from edge to edge (`object-fit: cover`), with its words over the lower
+  part on a dark fade.
+- A `<button>` centres its content vertically: place a heading inside a tall one with `position: absolute`.
 - In SVG do not combine `pathLength` with `vector-effect`: the dashes break.
 - Fit the size given: use `ctx.width` and `ctx.height`, drop details in a small widget, never scroll.
 - Real `<button>`s with an `aria-label` when they have no text. No motion except to show a change.

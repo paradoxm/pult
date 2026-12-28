@@ -31,6 +31,10 @@ export default async (page, panel) => {
   await panel.locator('[data-id=w3] iframe').click({position: {x: 100, y: 200}, timeout: 4000});
   await page.waitForTimeout(600);
   ok('a proposed dashboard still controls nothing', (await state(bound)).state === 'on');
+  await page.reload();
+  await panel.locator('.spark.waiting').waitFor();
+  ok('after a reload the window is closed and the button says a decision waits', !await panel.locator('section').isVisible());
+  await panel.locator('.spark').click();
   await press('Вернуть');
   data = await get();
   ok('putting back leaves no trace', !data.proposal && ids(data.current) === before && data.versions === 0);

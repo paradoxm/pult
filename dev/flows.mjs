@@ -61,8 +61,16 @@ export default async (page, panel) => {
   ok('and the way back still works', await panel.locator('.broken').count() === 0);
 
   await ask('escape');
+  await panel.locator('.broken').waitFor({timeout: 4000}).catch(() => {});
   ok('a module that opens another page is shut', await panel.locator('.broken').count() === 1);
   await press('Вернуть');
+
+  for (let again = 0; again < 3; again++) {
+    await ask('rush');
+    await panel.locator('.broken').waitFor({timeout: 4000}).catch(() => {});
+    ok('nor can it leave before anybody looks', await panel.locator('.broken').count() === 1);
+    await press('Вернуть');
+  }
 
   const said = await panel.locator('.log').innerText();
   ok('the window keeps the conversation', ['add a moon', 'Оставлено', 'escape'].every(text => said.includes(text)), said);

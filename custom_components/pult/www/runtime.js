@@ -58,6 +58,11 @@ const pult = (() => {
   addEventListener('message', ({source, data}) => {
     if (source !== parent) return;
     if (data.type === 'state') { latest = data; draw(); }
+    if (data.type === 'module') {
+      const script = document.createElement('script');
+      script.textContent = data.source;
+      document.body.append(script);
+    }
     if (data.type === 'theme') document.getElementById('theme').textContent = data.css;
     if (data.type === 'answer') { waiting.get(data.ask)?.(data.value); waiting.delete(data.ask); }
   });

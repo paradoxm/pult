@@ -44,7 +44,7 @@ const el = (tag, props = {}, ...children) => {
 const themeCss = theme =>
   `:root{${Object.entries(theme).map(([key, value]) => `--${key}:${value}`).join(';')}}`;
 
-const frameHtml = (runtime, font, theme, source) => `<!doctype html><html><head><meta charset="utf-8">
+const frameHtml = (runtime, font, theme) => `<!doctype html><html><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:">
 <style id="theme">${themeCss(theme)}</style>
 <style>${font}*{box-sizing:border-box;margin:0}html,body,#root{height:100%;overflow:hidden}
@@ -52,7 +52,7 @@ const frameHtml = (runtime, font, theme, source) => `<!doctype html><html><head>
 button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;min-width:44px;min-height:44px}
 button:focus-visible{outline:2px solid var(--ai);outline-offset:-2px}svg{display:block;overflow:visible}[hidden]{display:none!important}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}</style></head>
-<body><div id="root"></div><script>${runtime}</script><script>${source.replace(/<\/script/gi, '<\\/script')}</script></body></html>`;
+<body><div id="root"></div><script>${runtime}</script></body></html>`;
 
 /** One module in its frame. It sees and controls the entities it is bound to and no others. */
 class Widget {
@@ -63,9 +63,12 @@ class Widget {
     this.frame = el('iframe', {title: spec.options?.title || spec.module});
     this.frame.setAttribute('sandbox', 'allow-scripts');
     let loads = 0;
-    // The frame is written once. A second load means the module tried to leave.
-    this.frame.onload = () => { if (++loads > 1) this.fail('it tried to open another page'); };
-    this.frame.srcdoc = frameHtml(panel.runtime, panel.font, panel.view.theme, source);
+    // The module is let in only after the first load, so a second one always means it tried to leave.
+    this.frame.onload = () => {
+      if (++loads > 1) this.fail('it tried to open another page');
+      else this.post({type: 'module', source});
+    };
+    this.frame.srcdoc = frameHtml(panel.runtime, panel.font, panel.view.theme);
     this.node.append(this.frame);
     if (proposed) this.node.append(el('span', {className: 'tag', textContent: panel.w.proposed}));
   }

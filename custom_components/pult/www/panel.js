@@ -251,6 +251,12 @@ class PultPanel extends HTMLElement {
     addEventListener('keydown', this.keys);
     this.clock = setInterval(() => this.watch(), 1000);
     if (this._hass && !this.unsubscribe) this.subscribe();
+    // Home Assistant takes a hidden page out and puts it back: the frames start over, and news was missed.
+    if (this.drawn) {
+      for (const {node} of this.widgets) node.remove();
+      this.widgets = [];
+      this.load();
+    }
   }
 
   disconnectedCallback() {
@@ -278,11 +284,12 @@ class PultPanel extends HTMLElement {
   }
 
   subscribe() {
+    if (this.unsubscribe) return;
     // After a lost connection nobody tells what was missed.
     this.hass.connection.addEventListener('ready', this.again);
     this.unsubscribe = this.hass.connection.subscribeMessage(event => {
       if (event.type === 'changed') this.load();
-      if (event.type === 'progress') { this.data.said = event.text; this.drawChat(); }
+      if (event.type === 'progress' && this.data) { this.data.said = event.text; this.drawChat(); }
     }, {type: 'pult/subscribe'});
     this.unsubscribe.catch(() => { this.unsubscribe = null; });
   }

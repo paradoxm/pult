@@ -83,6 +83,8 @@ async def main():
         late = await screen("pult/save", layout=second, base=start["revision"])
         data = await screen("pult/get")
         ok("an edit of an older dashboard is refused", late.get("code") == "stale" and data["current"]["layout"] == first, late)
+        late = await screen("pult/save", layout=second)
+        ok("and so is one that does not say", late.get("code") == "stale", late)
         ok("a save tells the new revision", saved == {"revision": data["revision"]}, saved)
 
         await screen("pult/ask", text="add a moon")
@@ -92,6 +94,14 @@ async def main():
         refused = await guest("pult/decide", what="keep")
         ok("nobody else decides", refused.get("code") == "unauthorized", refused)
         await screen("pult/decide", what="revert")
+
+        screen.last += 2
+        for number, kind in ((screen.last - 1, {"type": "pult/ask", "text": "add a moon"}), (screen.last, {"type": "pult/stop"})):
+            await screen.socket.send_json({"id": number, **kind})
+        data = await settled()
+        ok("a request stopped at once leaves nothing behind", not data["busy"], data["talk"][-2:])
+        if data["proposal"]:
+            await screen("pult/decide", what="revert")
 
         screen.events.clear()
         await settings({"agent": "claude", "model": "opus"})

@@ -77,9 +77,17 @@ class Pult:
     def ask(self, text: str, page: str | None) -> None:
         self.said = ""
         self.talk.append({"who": "user", "text": text})
-        self.task = self.entry.async_create_background_task(
+        task = self.entry.async_create_background_task(
             self.hass, self._change(text, page), "pult change", eager_start=False
         )
+        self.task = task
+        # Not inside the task: one that is stopped before its first step never gets to its end.
+        task.add_done_callback(self._finished)
+        self.tell({"type": "changed"})
+
+    @callback
+    def _finished(self, _: asyncio.Task[None]) -> None:
+        self.task = None
         self.tell({"type": "changed"})
 
     async def _change(self, text: str, page: str | None) -> None:
@@ -94,9 +102,6 @@ class Pult:
             _LOGGER.exception("A change to the dashboard failed")
             wrong = "Something went wrong; details are in the Home Assistant log"
             self.talk.append({"who": "error", "text": wrong})
-        finally:
-            self.task = None
-            self.tell({"type": "changed"})
 
     async def _propose(self, text: str, page: str | None) -> str:
         run = self.hass.async_add_executor_job
@@ -170,7 +175,15 @@ class Pult:
             written = {**written, **more}
             made = await run(accept, written)
         async with self.lock:
-            await run(self.files.propose, made, {"asked": asked, "said": said})
+            writing = asyncio.ensure_future(
+                run(self.files.propose, made, {"asked": asked, "said": said})
+            )
+            try:
+                await asyncio.shield(writing)
+            except asyncio.CancelledError:
+                # A thread cannot be stopped, and nobody may read what it has half written.
+                await writing
+                raise
         return said
 
 
@@ -312,7 +325,7 @@ async def ws_decide(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -
     {
         vol.Required("type"): "pult/save",
         vol.Required("layout"): dict,
-        vol.Required("base"): str,
+        vol.Optional("base"): str,
     }
 )
 @websocket_api.require_admin
@@ -324,7 +337,7 @@ async def ws_save(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -> 
         if pult.task or pult.files.load_proposal():
             raise InvalidDashboard("Decide on the proposed change first")
         current = pult.files.load()
-        if revision(current) != msg["base"]:
+        if revision(current) != msg.get("base"):
             return None
         made = {**current, "layout": msg["layout"]}
         pult.files.save(made)

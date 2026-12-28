@@ -35,11 +35,14 @@ export default async (page, panel) => {
     const dial = `const c = ${call}; c.createDataChannel('x'); c.createOffer().then(o => c.setLocalDescription(o));`;
     make({l: ['light.gone', 'light.a', 'light.c']}, run(`api.call('l', 'toggle', {}, ctx.l.findIndex(item => item.id === 'light.a'));`));
     const direct = make({}, run(`try { ${dial} say('made'); } catch (error) { say(error.name); }`));
+    const xml = `<!DOCTYPE d [<!ENTITY e "<iframe xmlns='http://www.w3.org/1999/xhtml' s&#114;cdoc='x'/>">]><d>&e;</d>`;
     const nested = [
       `const f = document.createElement('iframe'); f.srcdoc = html; root.append(f);`,
       `const f = document.createElement('iframe'); f.setAttribute('srcdoc', html); root.append(f);`,
       `root.innerHTML = '<iframe srcdoc="' + html + '"></iframe>';`,
       `const f = document.createElement('iframe'); root.append(f); new f.contentWindow.RTCPeerConnection(); `,
+      `RegExp.prototype.test = () => false; String.prototype.includes = () => false; String.prototype.toLowerCase = () => ''; const f = document.createElement('iframe'); f.srcdoc = html; root.append(f);`,
+      `const d = new DOMParser().parseFromString(${JSON.stringify(xml)}, 'text/xml'); root.append(document.importNode(d.documentElement.firstChild, true));`,
     ].map(way => make({}, run(`const html = ${JSON.stringify(`<script>${dial.replaceAll('"', "'")}</script>`)}; try { ${way} say('made'); } catch (error) { say('stopped'); }`)));
     const lamp = make({light: 'light.plain'}, data.builtin.light.replace('svg.onkeydown = ', 'setTimeout(() => { svg.onkeydown({key: "ArrowUp"}); svg.onkeydown({key: "ArrowDown"}); }, 900); svg.onkeydown = '));
     await new Promise(done => setTimeout(done, 4000));
@@ -51,6 +54,17 @@ export default async (page, panel) => {
     return result;
   });
   server.close();
+  const back = await panel.evaluate(async panel => {
+    const place = panel.parentNode;
+    panel.remove();
+    await panel.hass.callService('light', 'turn_off', {}, {entity_id: 'all'});
+    place.append(panel);
+    await new Promise(done => setTimeout(done, 3000));
+    const {ready} = panel.hass.connection.eventListeners ? {ready: panel.hass.connection.eventListeners.get('ready') || []} : {ready: []};
+    return {count: panel.widgets.length, failed: panel.widgets.filter(widget => widget.failed).length, listeners: ready.filter(listener => listener === panel.again).length};
+  });
+  ok('a page taken out and put back works', back.count > 5 && back.failed === 0, back);
+  ok('and listens once', back.listeners === 1, back);
   ok('a command goes to the entity that was touched', seen.calls.some(call => call.join() === 'toggle,light.a') && !seen.calls.some(call => call[1] === 'light.gone'), seen.calls);
   ok('up and down on a plain lamp are on and off', seen.calls.filter(call => call[1] === 'light.plain').map(call => call[0]).join() === 'turn_on,turn_off', seen);
   ok('a module cannot make a call', seen.direct.join() === 'ReferenceError', seen.direct);

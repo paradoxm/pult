@@ -23,7 +23,7 @@ iframe { width: 100%; height: 100%; border: 0; display: block; color-scheme: dar
 .selected .cover button { font-size: 22px; padding: 0; }
 .spark { position: absolute; right: 20px; bottom: max(20px, env(safe-area-inset-bottom)); z-index: 3; width: 60px; height: 60px; padding: 0; border-radius: 50%; background: var(--bg); border: 2px solid var(--ai); box-shadow: 0 0 var(--glow) var(--ai); display: grid; place-items: center; }
 .spark svg { width: 30px; height: 30px; fill: var(--ai); }
-.waiting::after { content: ''; position: absolute; top: 0; right: 0; width: 14px; height: 14px; border-radius: 50%; background: var(--fg); }
+.waiting::after { content: ''; position: absolute; top: 0; right: 0; width: 14px; height: 14px; border-radius: 50%; background: var(--fg); animation: glow 2.8s ease-in-out infinite; }
 section { position: absolute; right: 20px; bottom: 92px; z-index: 3; width: min(400px, calc(100% - 40px)); max-height: min(520px, calc(100% - 160px)); display: flex; flex-direction: column; background: color-mix(in srgb, var(--ai) 7%, var(--bg)); border: 1px solid color-mix(in srgb, var(--ai) 45%, var(--bg)); border-radius: 16px; overflow: hidden; }
 section header { display: flex; align-items: center; justify-content: space-between; padding: 4px 4px 0 18px; color: var(--ai); }
 .log { flex: 1; min-height: 0; overflow: auto; padding: 4px 18px 12px; display: flex; flex-direction: column; gap: 10px; }
@@ -43,8 +43,9 @@ input:focus-visible { outline: none; }
 form:focus-within { box-shadow: inset 0 2px var(--ai); }
 input::placeholder { color: var(--dim); opacity: 1; }
 .busy { animation: breathe 1.6s ease-in-out infinite; }
+@keyframes glow { 0%, 100% { transform: scale(.7); opacity: .35; box-shadow: 0 0 0 var(--fg); } 50% { transform: scale(1.15); opacity: 1; box-shadow: 0 0 14px 2px var(--fg); } }
 @keyframes breathe { 50% { opacity: .45; } }
-@media (prefers-reduced-motion: reduce) { .busy { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .busy, .waiting::after { animation: none; } }
 @media (max-width: 700px) {
   main { grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 12px 12px 100px; }
   .widget { grid-column: span var(--p); }

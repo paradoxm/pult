@@ -24,7 +24,7 @@ export default async (page, panel) => {
     {id: 'bell', title: 'Звонок', w: 4, show: {entity: light, state: 'on'}, widgets: [{id: 'b1', module: 'clock', w: 4, h: 1}]},
   ];
   layout.pinned = [button('stay', {pin: 'bottom', size: [240, 64]}, 'more', 'Окно')];
-  const save = made => ws({type: 'pult/save', layout: made}).then(() => '', error => error.message);
+  const save = async made => ws({type: 'pult/save', layout: made, base: (await ws({type: 'pult/get'})).revision}).then(() => '', error => error.message);
   ok('the layout is accepted', !await save(layout), await save(layout));
   await at('over').waitFor();
   await wait(1500);

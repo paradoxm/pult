@@ -188,3 +188,18 @@ def test_a_module_of_ones_own_called_button_may_have_any_options(files):
     files.check({**files.load(), "layout": layout(module="button"), "modules": own})
     with pytest.raises(Invalid, match=r"options\.open"):
         files.check({**files.load(), "layout": layout(module="button")})
+
+
+def test_a_proposal_cut_short_does_not_lock_the_dashboard(files):
+    files.propose(files.load(), {"asked": ["x"], "said": "y"})
+    assert files.load_proposal()["note"]["asked"] == ["x"]
+    (files.proposal / "note.json").unlink()
+    assert files.load_proposal() is None
+    files.drop_proposal()
+    assert not files.proposal.exists()
+
+
+def test_a_revision_tells_dashboards_apart(files):
+    same, other = files.load(), {**files.load(), "layout": layout(w=5)}
+    assert workspace.revision(same) == workspace.revision(files.load())
+    assert workspace.revision(same) != workspace.revision(other)

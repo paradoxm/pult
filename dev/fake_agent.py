@@ -50,6 +50,8 @@ def work(job):
         home.insert(2, {"id": "moon", "module": "moon", "w": 3, "h": 2, "bind": {}})
     elif "blue" in text:
         files["theme.json"] = re.sub(r'"light": "[^"]+"', '"light": "#3aa0ff"', files["theme.json"])
+    elif "narrow" in text:
+        next(w for w in home if w["id"] == "w3")["w"] = 6
     elif "swap" in text:
         home[2], home[3] = home[3], home[2]
     files["layout.json"] = json.dumps(layout, ensure_ascii=False)

@@ -23,7 +23,7 @@ pult.module({
     };
     const set = value => {
       if (!ctx.light?.ok) return;
-      if (!dims()) api.call('light', 'toggle');
+      if (!dims()) api.call('light', value === 100 || value > level() ? 'turn_on' : 'turn_off');
       else if (value < 1) api.call('light', 'turn_off');
       else api.call('light', 'turn_on', {brightness_pct: value});
       held = value;

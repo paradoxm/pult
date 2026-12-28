@@ -1,5 +1,16 @@
 // Runs inside the sandboxed frame of one module. Everything outside is reached by messages.
 const pult = (() => {
+  // The policy of the frame stops requests but not calls, and a call reaches any address.
+  for (const name of ['RTCPeerConnection', 'webkitRTCPeerConnection', 'XSLTProcessor']) delete window[name];
+  // Nor may a module open a frame of its own, where all that would be back. It shares this page and
+  // can replace any method, so the ones used here are taken before it comes.
+  const {call} = Function.prototype;
+  const has = call.bind(String.prototype.includes), low = call.bind(String.prototype.toLowerCase);
+  const html = (text, type, sink) => {
+    if (has(low(text), 'srcdoc') || has(low(sink), 'srcdoc') || has(text, '<!ENTITY')) throw new Error('a module cannot open a frame');
+    return text;
+  };
+  window.trustedTypes?.createPolicy('default', {createHTML: html, createScript: text => text});
   let update, latest, setupDone = false, spec;
   let asked = 0;
   const waiting = new Map();

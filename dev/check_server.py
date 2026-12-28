@@ -1,0 +1,122 @@
+"""What the server promises to several screens: uv run --with aiohttp python dev/check_server.py, on a fresh dev/run.sh."""
+
+import asyncio
+import copy
+import json
+import sys
+
+import aiohttp
+
+URL = "http://127.0.0.1:8124"
+failed = []
+
+
+def ok(name, passed, more=""):
+    print("ok  " if passed else "FAIL", name, "" if passed else more)
+    if not passed:
+        failed.append(name)
+
+
+class Screen:
+    def __init__(self, socket):
+        self.socket, self.last, self.events = socket, 0, []
+
+    @classmethod
+    async def open(cls, session, token):
+        socket = await session.ws_connect(URL + "/api/websocket", max_msg_size=0)
+        await socket.receive_json()
+        await socket.send_json({"type": "auth", "access_token": token})
+        await socket.receive_json()
+        screen = cls(socket)
+        await screen("pult/subscribe")
+        return screen
+
+    async def __call__(self, kind, **more):
+        self.last += 1
+        await self.socket.send_json({"id": self.last, "type": kind, **more})
+        while (answer := await self.socket.receive_json())["type"] == "event" or answer["id"] != self.last:
+            if answer["type"] == "event":
+                self.events.append(answer["event"]["type"])
+        return answer["result"] if answer["success"] else answer["error"]
+
+
+async def main():
+    admin = json.load(open("/tmp/ha_tokens.json"))["access_token"]
+    head = {"Authorization": f"Bearer {admin}"}
+    async with aiohttp.ClientSession() as session:
+        screen = await Screen.open(session, admin)
+
+        async def settings(answer):
+            [entry] = await screen("config_entries/get", domain="pult")
+            flows = URL + "/api/config/config_entries/options/flow"
+            async with session.post(flows, headers=head, json={"handler": entry["entry_id"]}) as r:
+                flow = (await r.json())["flow_id"]
+            async with session.post(f"{flows}/{flow}", headers=head, json=answer) as r:
+                await r.json()
+            await asyncio.sleep(1.5)
+
+        async def settled():
+            for _ in range(40):
+                if not (data := await screen("pult/get"))["busy"]:
+                    return data
+                await asyncio.sleep(0.25)
+            return data
+
+        user = (await screen("config/auth/create", name="Guest", group_ids=["system-users"]))["user"]
+        await screen("config/auth_provider/homeassistant/create", user_id=user["id"], username="guest", password="test-only")
+        client = {"client_id": URL + "/"}
+        body = {**client, "handler": ["homeassistant", None], "redirect_uri": URL + "/"}
+        async with session.post(URL + "/auth/login_flow", json=body) as r:
+            flow = (await r.json())["flow_id"]
+        body = {**client, "username": "guest", "password": "test-only"}
+        async with session.post(f"{URL}/auth/login_flow/{flow}", json=body) as r:
+            code = (await r.json())["result"]
+        form = {**client, "grant_type": "authorization_code", "code": code}
+        async with session.post(URL + "/auth/token", data=form) as r:
+            guest = await Screen.open(session, (await r.json())["access_token"])
+
+        start = await screen("pult/get")
+        first, second = (copy.deepcopy(start["current"]["layout"]) for _ in range(2))
+        first["pages"][0]["title"] = "First"
+        second["pages"][0]["title"] = "Second"
+        saved = await screen("pult/save", layout=first, base=start["revision"])
+        late = await screen("pult/save", layout=second, base=start["revision"])
+        data = await screen("pult/get")
+        ok("an edit of an older dashboard is refused", late.get("code") == "stale" and data["current"]["layout"] == first, late)
+        late = await screen("pult/save", layout=second)
+        ok("and so is one that does not say", late.get("code") == "stale", late)
+        ok("a save tells the new revision", saved == {"revision": data["revision"]}, saved)
+
+        await screen("pult/ask", text="add a moon")
+        mine, theirs = await settled(), await guest("pult/get")
+        ok("a proposal is for administrators", mine["proposal"] and theirs["proposal"] is None and not theirs["said"] and not theirs["talk"])
+        ok("and everybody hears that something changed", "changed" in guest.events and "progress" not in guest.events, guest.events)
+        refused = await guest("pult/decide", what="keep")
+        ok("nobody else decides", refused.get("code") == "unauthorized", refused)
+        await screen("pult/decide", what="revert")
+
+        screen.last += 2
+        for number, kind in ((screen.last - 1, {"type": "pult/ask", "text": "add a moon"}), (screen.last, {"type": "pult/stop"})):
+            await screen.socket.send_json({"id": number, **kind})
+        data = await settled()
+        ok("a request stopped at once leaves nothing behind", not data["busy"], data["talk"][-2:])
+        if data["proposal"]:
+            await screen("pult/decide", what="revert")
+
+        screen.events.clear()
+        await settings({"agent": "claude", "model": "opus"})
+        await screen("pult/get")
+        ok("an open screen hears of new settings", "changed" in screen.events, screen.events)
+        screen.events.clear()
+        data = await screen("pult/get")
+        await screen("pult/save", layout=start["current"]["layout"], base=data["revision"])
+        await screen("pult/get")
+        ok("and of changes after them", "changed" in screen.events, screen.events)
+
+        await screen("pult/ask", text="hello")
+        data = await settled()
+        ok("a request with no AI does not block the rest", not data["ai"] and not data["busy"] and data["talk"][-1]["who"] == "error", data["talk"][-1:])
+    sys.exit(bool(failed))
+
+
+asyncio.run(main())

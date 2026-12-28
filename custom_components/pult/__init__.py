@@ -22,7 +22,7 @@ from homeassistant.loader import async_get_integration
 from . import addon, home
 from .agent import GUIDE, Agent, AgentError, merge
 from .const import CONF_AGENT, CONF_MODEL, CONF_TOKEN, CONF_URL, DEFAULT_AGENT, DEFAULT_MODEL, DOMAIN
-from .workspace import InvalidDashboard, Workspace
+from .workspace import InvalidDashboard, Workspace, revision
 
 _LOGGER = logging.getLogger(__name__)
 HERE = Path(__file__).parent
@@ -39,10 +39,9 @@ class Pult:
         self.task: asyncio.Task[None] | None = None
         self.said = ""
         self.talk: deque[dict[str, str]] = deque(maxlen=60)
-        self.listeners: set[Callable[[dict[str, Any]], None]] = set()
 
     def tell(self, event: dict[str, Any]) -> None:
-        for listener in list(self.listeners):
+        for listener in list(self.hass.data[DOMAIN]):
             listener(event)
 
     async def connection(self) -> tuple[str, str] | None:
@@ -54,16 +53,20 @@ class Pult:
 
     async def snapshot(self) -> dict[str, Any]:
         def read() -> dict[str, Any]:
+            current = self.files.load()
             return {
                 "builtin": self.files.builtin(),
-                "current": self.files.load(),
+                "current": current,
+                "revision": revision(current),
                 "proposal": self.files.load_proposal(),
                 "versions": len(self.files.versions()),
             }
 
         found = await self.connection()
+        async with self.lock:
+            files = await self.hass.async_add_executor_job(read)
         return {
-            **await self.hass.async_add_executor_job(read),
+            **files,
             "ai": bool(found and found[1]),
             "token_missing": bool(found and not found[1]),
             "busy": self.task is not None,
@@ -74,9 +77,17 @@ class Pult:
     def ask(self, text: str, page: str | None) -> None:
         self.said = ""
         self.talk.append({"who": "user", "text": text})
-        self.task = self.entry.async_create_background_task(
-            self.hass, self._change(text, page), "pult change"
+        task = self.entry.async_create_background_task(
+            self.hass, self._change(text, page), "pult change", eager_start=False
         )
+        self.task = task
+        # Not inside the task: one that is stopped before its first step never gets to its end.
+        task.add_done_callback(self._finished)
+        self.tell({"type": "changed"})
+
+    @callback
+    def _finished(self, _: asyncio.Task[None]) -> None:
+        self.task = None
         self.tell({"type": "changed"})
 
     async def _change(self, text: str, page: str | None) -> None:
@@ -91,9 +102,6 @@ class Pult:
             _LOGGER.exception("A change to the dashboard failed")
             wrong = "Something went wrong; details are in the Home Assistant log"
             self.talk.append({"who": "error", "text": wrong})
-        finally:
-            self.task = None
-            self.tell({"type": "changed"})
 
     async def _propose(self, text: str, page: str | None) -> str:
         run = self.hass.async_add_executor_job
@@ -108,9 +116,10 @@ class Pult:
             options.get(CONF_MODEL, DEFAULT_MODEL),
         )
         # A request made over a proposal refines it: "now make it blue".
-        base = await run(self.files.load_proposal)
-        asked = [*base.pop("note")["asked"], text] if base else [text]
-        base = base or await run(self.files.load)
+        async with self.lock:
+            base = await run(self.files.load_proposal)
+            asked = [*base.pop("note")["asked"], text] if base else [text]
+            base = base or await run(self.files.load)
         items = home.entities(self.hass)
         known = {state.entity_id for state in self.hass.states.async_all()}
 
@@ -165,7 +174,16 @@ class Pult:
             said, more = await agent.change(again, guide, {**tried, **written}, progress)
             written = {**written, **more}
             made = await run(accept, written)
-        await run(self.files.propose, made, {"asked": asked, "said": said})
+        async with self.lock:
+            writing = asyncio.ensure_future(
+                run(self.files.propose, made, {"asked": asked, "said": said})
+            )
+            try:
+                await asyncio.shield(writing)
+            except asyncio.CancelledError:
+                # A thread cannot be stopped, and nobody may read what it has half written.
+                await writing
+                raise
         return said
 
 
@@ -180,7 +198,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: PultEntry) -> bool:
     entry.runtime_data = pult
 
     if DOMAIN not in hass.data:
-        hass.data[DOMAIN] = True
+        # Kept apart from the entry: open screens stay subscribed when the settings change.
+        hass.data[DOMAIN] = set()
         await hass.http.async_register_static_paths(
             [StaticPathConfig("/pult_static", str(HERE / "www"), False)]
         )
@@ -197,6 +216,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: PultEntry) -> bool:
         module_url=f"/pult_static/panel.js?v={version}",
     )
     entry.async_on_unload(entry.add_update_listener(_reload))
+    pult.tell({"type": "changed"})
     return True
 
 
@@ -222,7 +242,7 @@ async def ws_get(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -> N
     try:
         found = await _pult(hass).snapshot()
         if not connection.user.is_admin:
-            found["talk"] = []
+            found.update(talk=[], said="", proposal=None)
         connection.send_result(msg["id"], found)
     except (InvalidDashboard, OSError, ValueError) as err:
         connection.send_error(msg["id"], "unreadable", str(err))
@@ -231,14 +251,12 @@ async def ws_get(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -> N
 @websocket_api.websocket_command({vol.Required("type"): "pult/subscribe"})
 @callback
 def ws_subscribe(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -> None:
-    try:
-        listeners = _pult(hass).listeners
-    except InvalidDashboard as err:
-        connection.send_error(msg["id"], "not_ready", str(err))
-        return
+    listeners: set[Callable[[dict[str, Any]], None]] = hass.data[DOMAIN]
 
     @callback
     def listener(event: dict[str, Any]) -> None:
+        if event["type"] == "progress" and not connection.user.is_admin:
+            return
         connection.send_message(websocket_api.event_message(msg["id"], event))
 
     listeners.add(listener)
@@ -292,31 +310,47 @@ async def ws_decide(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -
             pult.files.save(proposal)
         pult.files.drop_proposal()
 
-    async with pult.lock:
-        await hass.async_add_executor_job(decide)
+    try:
+        async with pult.lock:
+            await hass.async_add_executor_job(decide)
+    except InvalidDashboard as err:
+        connection.send_error(msg["id"], "invalid", str(err))
+        return
     pult.talk.append({"who": "event", "text": msg["what"]})
     connection.send_result(msg["id"])
     pult.tell({"type": "changed"})
 
 
 @websocket_api.websocket_command(
-    {vol.Required("type"): "pult/save", vol.Required("layout"): dict}
+    {
+        vol.Required("type"): "pult/save",
+        vol.Required("layout"): dict,
+        vol.Optional("base"): str,
+    }
 )
 @websocket_api.require_admin
 @websocket_api.async_response
 async def ws_save(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -> None:
     pult = _pult(hass)
 
-    def save() -> None:
+    def save() -> str | None:
         if pult.task or pult.files.load_proposal():
             raise InvalidDashboard("Decide on the proposed change first")
-        pult.files.save({**pult.files.load(), "layout": msg["layout"]})
+        current = pult.files.load()
+        if revision(current) != msg.get("base"):
+            return None
+        made = {**current, "layout": msg["layout"]}
+        pult.files.save(made)
+        return revision(made)
 
     try:
         async with pult.lock:
-            await hass.async_add_executor_job(save)
+            saved = await hass.async_add_executor_job(save)
     except InvalidDashboard as err:
         connection.send_error(msg["id"], "invalid", str(err))
         return
-    connection.send_result(msg["id"])
+    if saved is None:
+        connection.send_error(msg["id"], "stale", "The dashboard was changed on another screen")
+        return
+    connection.send_result(msg["id"], {"revision": saved})
     pult.tell({"type": "changed"})

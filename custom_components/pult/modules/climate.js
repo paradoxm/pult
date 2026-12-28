@@ -19,7 +19,8 @@ pult.module({
       draw();
       // One command after a run of taps, not one for each.
       clearTimeout(timer);
-      timer = setTimeout(() => { api.call('climate', 'set_temperature', {temperature: target}); timer = setTimeout(() => { target = null; draw(); }, 4000); }, 700);
+      const temperature = target;
+      timer = setTimeout(() => { api.call('climate', 'set_temperature', {temperature}); timer = setTimeout(() => { target = null; draw(); }, 4000); }, 700);
     };
     less.onclick = () => change(-1);
     more.onclick = () => change(1);

@@ -2,6 +2,7 @@
 export default async (page, panel) => {
   const ok = (name, pass, more = '') => console.log(pass ? 'ok  ' : 'FAIL', name, pass ? '' : more);
   const get = () => page.evaluate(() => document.querySelector('home-assistant').hass.callWS({type: 'pult/get'}));
+  const ws = message => page.evaluate(message => document.querySelector('home-assistant').hass.callWS(message), message);
   const state = id => page.evaluate(id => document.querySelector('home-assistant').hass.states[id], id);
   const ask = async text => {
     if (!await panel.locator('section').isVisible()) await panel.locator('.spark').click();
@@ -28,9 +29,13 @@ export default async (page, panel) => {
   let data = await get();
   ok('a request becomes a proposal', !!data.proposal && !ids(data.current).includes('moon'), data.error);
   await page.screenshot({path: '/tmp/f2.png'});
-  await panel.locator('[data-id=w3] iframe').click({position: {x: 100, y: 200}, timeout: 4000});
+  await panel.locator('[data-id=w3] > iframe').click({timeout: 4000});
   await page.waitForTimeout(600);
-  ok('a proposed dashboard still controls nothing', (await state(bound)).state === 'on');
+  ok('while a change waits, the other widgets still work', (await state(bound)).state === 'off');
+  await ask('narrow the light');
+  await panel.locator('[data-id=w3] > iframe').click({timeout: 4000});
+  await page.waitForTimeout(600);
+  ok('and a proposed one controls nothing', (await state(bound)).state === 'off');
   await page.reload();
   await panel.locator('.spark.waiting').waitFor();
   ok('after a reload the window is closed and the button says a decision waits', !await panel.locator('section').isVisible());
@@ -81,12 +86,29 @@ export default async (page, panel) => {
   await panel.getByRole('button', {name: 'Закрыть'}).click();
   ok('and closes', !await panel.locator('section').isVisible());
   await press('Правка');
-  await panel.locator('.pick').nth(2).click();
+  await panel.locator('[data-id=w3] .pick').click();
   await panel.getByRole('button', {name: 'Позже'}).click();
   await page.waitForTimeout(900);
   await page.screenshot({path: '/tmp/f4.png'});
   data = await get();
   ok('editing by hand moves a widget', data.current.layout.pages[0].widgets[3].id === 'w3', ids(data.current));
+  // Touches faster than an answer of the server, at every distance from it.
+  for (const pause of [0, 15, 40, 90]) {
+    const [before, after] = await panel.evaluate(async (panel, pause) => {
+      const nap = ms => new Promise(done => setTimeout(done, ms));
+      const size = async () => (await panel.hass.callWS({type: 'pult/get'})).current.layout.pages[0].widgets[3].h;
+      const touch = label => panel.shadowRoot.querySelector(`[data-id=w3] .cover [aria-label="${label}"]`).click();
+      const before = await size();
+      for (let step = 0; step < 3; step++) { touch('Выше'); if (pause) await nap(pause); }
+      await nap(1000);
+      const after = await size();
+      for (let step = 0; step < 3; step++) { touch('Ниже'); if (pause) await nap(pause); }
+      await nap(1000);
+      return [before, after === before + 3 ? await size() : after];
+    }, pause);
+    ok(`quick touches all count, ${pause} ms apart`, before === after, `${before} ${after}`);
+  }
+  for (let step = 0; step < 24; step++) { await ws({type: 'pult/decide', what: 'undo'}); }
   await press('Готово');
   await press('Отменить');
   ok('and can be undone', ids((await get()).current) === before);

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from typing import Any
 
 from homeassistant.core import HomeAssistant
@@ -44,11 +43,6 @@ def entities(hass: HomeAssistant) -> list[dict[str, Any]]:
                 item[key] = state.attributes[key]
         found.append(item)
     return found
-
-
-def _slug(text: str) -> str:
-    slug = re.sub(r"[^a-z0-9]+", "_", text.lower()).strip("_")[:30]
-    return slug if slug and slug[0].isalpha() else f"p_{slug}"
 
 
 def starting_layout(hass: HomeAssistant) -> dict[str, Any]:
@@ -118,6 +112,6 @@ def starting_layout(hass: HomeAssistant) -> dict[str, Any]:
             elif value := pick(area.id, "sensor", "temperature"):
                 widgets.append(widget("graph", 4, 2, {"value": value}, title=area.name))
         if widgets:
-            page_id = f"floor_{_slug(floor.floor_id)}"[:40]
+            page_id = f"floor_{floor.floor_id}"[:40]
             pages.append({"id": page_id, "title": floor.name, "widgets": widgets})
     return {"pages": pages}

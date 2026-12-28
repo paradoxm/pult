@@ -28,6 +28,8 @@ from .const import (
     MODELS,
 )
 
+EXAMPLE_URL = "http://homeassistant.local:7682"
+
 
 def _schema(current: dict[str, Any]) -> vol.Schema:
     return vol.Schema(
@@ -79,7 +81,7 @@ class PultConfigFlow(ConfigFlow, domain=DOMAIN):
             step_id="user",
             data_schema=_schema(user_input or {}),
             errors=errors,
-            description_placeholders={"reason": reason},
+            description_placeholders={"reason": reason, "example": EXAMPLE_URL},
         )
 
     @staticmethod
@@ -100,5 +102,5 @@ class PultOptionsFlow(OptionsFlow):
             step_id="init",
             data_schema=_schema(user_input or dict(self.config_entry.options)),
             errors=errors,
-            description_placeholders={"reason": reason},
+            description_placeholders={"reason": reason, "example": EXAMPLE_URL},
         )

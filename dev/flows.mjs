@@ -52,6 +52,8 @@ export default async (page, panel) => {
   await page.waitForTimeout(300);
   ok('so does a click on a widget', !await chat.isVisible());
   await panel.locator('.spark').click();
+  // Until the window is painted, a press still goes to the widget under it.
+  await page.waitForTimeout(300);
   const log = await panel.locator('.log').boundingBox();
   await page.mouse.move(log.x + 60, log.y + 20);
   await page.mouse.down();

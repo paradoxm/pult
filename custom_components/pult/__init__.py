@@ -50,6 +50,8 @@ class Pult:
         self.lock = asyncio.Lock()
         self.task: asyncio.Task[None] | None = None
         self.said = ""
+        # Set while the AI waits for the limit of its plan: when it goes on.
+        self.paused: dict[str, Any] | None = None
         self.talk: deque[dict[str, Any]] = deque(maxlen=60)
         self.pictures: dict[str, bytes] = {}
         # What is being done now, and what came too late to join it: that is done next.
@@ -88,6 +90,7 @@ class Pult:
             "token_missing": bool(found and not found[1]),
             "busy": self.task is not None,
             "said": self.said,
+            "paused": self.paused,
             "talk": list(self.talk),
             "queued": [line for line, *_ in self.queue],
         }
@@ -139,7 +142,7 @@ class Pult:
         self.tell({"type": "changed"})
 
     def _next(self) -> None:
-        self.said = ""
+        self.said, self.paused = "", None
         self.lines = [line for line, *_ in self.queue]
         _, page, screen = self.queue[-1]
         self.queue.clear()
@@ -168,8 +171,12 @@ class Pult:
     async def _change(self, page: str | None, screen: dict[str, Any]) -> None:
         try:
             self.talk.append({"who": "ai", "text": await self._propose(page, screen)})
-        except (AgentError, InvalidDashboard) as err:
-            self.talk.append({"who": "error", "text": str(err)})
+        except AgentError as err:
+            _LOGGER.warning("The AI did not change the dashboard: %s", err)
+            self.talk.append({"who": "error", "text": str(err), "code": err.code, "at": err.at})
+        except InvalidDashboard as err:
+            _LOGGER.warning("The change by the AI was refused twice: %s", err)
+            self.talk.append({"who": "error", "text": str(err), "code": "refused"})
         except asyncio.CancelledError:
             self.talk.append({"who": "event", "text": "stop"})
             await self.remember()
@@ -177,7 +184,7 @@ class Pult:
         except Exception:
             _LOGGER.exception("A change to the dashboard failed")
             wrong = "Something went wrong; details are in the Home Assistant log"
-            self.talk.append({"who": "error", "text": wrong})
+            self.talk.append({"who": "error", "text": wrong, "code": "internal"})
         await self.remember()
 
     async def _propose(self, page: str | None, screen: dict[str, Any]) -> str:
@@ -185,7 +192,7 @@ class Pult:
         options = self.entry.options
         found = await self.connection()
         if not found:
-            raise AgentError("AI Agent is not connected")
+            raise AgentError("absent", "AI Agent is not connected")
         self.agent = agent = Agent(
             async_get_clientsession(self.hass),
             *found,
@@ -229,9 +236,9 @@ class Pult:
                 + "\n".join(line["text"] + self.shown(line) for line in self.lines)
             )
 
-        def progress(said: str) -> None:
-            self.said = said
-            self.tell({"type": "progress", "text": said})
+        def progress(said: str, paused: dict[str, Any] | None) -> None:
+            self.said, self.paused = said, paused
+            self.tell({"type": "progress", "text": said, "paused": paused})
 
         def accept(written: dict[str, str]) -> dict[str, Any]:
             if not written:
@@ -305,7 +312,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: PultEntry) -> bool:
         hass,
         frontend_url_path="pult",
         webcomponent_name="pult-panel",
-        sidebar_title="Pult",
+        # Home Assistant has one title for everybody, so it follows the language of the server.
+        sidebar_title="Пульт" if hass.config.language == "ru" else "Pult",
         sidebar_icon="mdi:gauge",
         module_url=f"/pult_static/panel.js?v={version}",
     )
@@ -340,15 +348,21 @@ def _pult(hass: HomeAssistant) -> Pult:
     return entries[0].runtime_data
 
 
+def _unsaved(connection: Any, msg: dict[str, Any], err: Exception) -> None:
+    _LOGGER.error("The dashboard is not saved", exc_info=err)
+    connection.send_error(msg["id"], "unsaved", str(err))
+
+
 @websocket_api.websocket_command({vol.Required("type"): "pult/get"})
 @websocket_api.async_response
 async def ws_get(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -> None:
     try:
         found = await _pult(hass).snapshot()
         if not connection.user.is_admin:
-            found.update(talk=[], queued=[], said="", proposal=None)
+            found.update(talk=[], queued=[], said="", paused=None, proposal=None)
         connection.send_result(msg["id"], found)
-    except (HomeAssistantError, InvalidDashboard, OSError, ValueError) as err:
+    except (OSError, ValueError) as err:
+        _LOGGER.warning("The dashboard cannot be read: %s", err)
         connection.send_error(msg["id"], "unreadable", str(err))
 
 
@@ -425,6 +439,9 @@ async def ws_decide(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -
     except InvalidDashboard as err:
         connection.send_error(msg["id"], "invalid", str(err))
         return
+    except (OSError, ValueError) as err:
+        _unsaved(connection, msg, err)
+        return
     pult.talk.append({"who": "event", "text": msg["what"]})
     await pult.remember()
     connection.send_result(msg["id"])
@@ -444,8 +461,6 @@ async def ws_save(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -> 
     pult = _pult(hass)
 
     def save() -> str | None:
-        if pult.task or pult.files.load_proposal():
-            raise InvalidDashboard("Decide on the proposed change first")
         current = pult.files.load()
         if revision(current) != msg.get("base"):
             return None
@@ -455,9 +470,18 @@ async def ws_save(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -> 
 
     try:
         async with pult.lock:
+            if pult.task:
+                connection.send_error(msg["id"], "busy", "A change is under way")
+                return
+            if await hass.async_add_executor_job(pult.files.load_proposal):
+                connection.send_error(msg["id"], "decide", "Decide on the proposed change first")
+                return
             saved = await hass.async_add_executor_job(save)
     except InvalidDashboard as err:
         connection.send_error(msg["id"], "invalid", str(err))
+        return
+    except (OSError, ValueError) as err:
+        _unsaved(connection, msg, err)
         return
     if saved is None:
         connection.send_error(msg["id"], "stale", "The dashboard was changed on another screen")

@@ -109,6 +109,12 @@ def test_a_proposal_is_apart_from_the_dashboard(files):
     assert files.load_proposal() is None
 
 
+def test_a_damaged_proposal_leaves_the_dashboard(files):
+    files.propose(files.load(), {"asked": ["x"], "said": "y"})
+    (files.proposal / "note.json").write_text("{")
+    assert files.load_proposal() is None
+
+
 def test_a_power_cut_between_the_two_renames_is_mended(files):
     files.current.rename(files.current.with_name("current.old"))
     assert files.exists()

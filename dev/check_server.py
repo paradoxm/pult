@@ -147,6 +147,24 @@ async def main():
         data = await settled()
         ok("a stop drops what waits and keeps its words", not data["busy"] and not data["queued"] and [line["text"] for line in data["talk"][-2:]] == ["and this", "stop"], data["talk"][-3:])
 
+        for wish, code in (("over the limit", "limits"), ("signed out", "not_signed_in"), ("hopeless", "refused")):
+            await screen("pult/ask", text=wish)
+            line = (await settled())["talk"][-1]
+            ok(f"what went wrong has a code: {code}", line["who"] == "error" and line.get("code") == code, line)
+            if code == "limits":
+                ok("and the time to come back", line["at"].startswith("2030"), line)
+        await screen("pult/ask", text="blink, moon")
+        data = await settled()
+        ok("a lost answer does not end the work", data["proposal"] and "moon" in data["proposal"]["modules"], data["talk"][-1:])
+        ok("a save over a proposal asks to decide", (await screen("pult/save", layout=first)).get("code") == "decide")
+        await screen("pult/decide", what="revert")
+        await screen("pult/ask", text="slow nap")
+        await asyncio.sleep(2)
+        data = await screen("pult/get")
+        ok("waiting for the limit is told", (data["paused"] or {}).get("at", "").startswith("2030"), data["paused"])
+        ok("a save during the work says so", (await screen("pult/save", layout=first)).get("code") == "busy")
+        ok("and the wait ends", not (await settled())["busy"])
+
         screen.last += 2
         for number, kind in ((screen.last - 1, {"type": "pult/ask", "text": "add a moon"}), (screen.last, {"type": "pult/stop"})):
             await screen.socket.send_json({"id": number, **kind})

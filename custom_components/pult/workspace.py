@@ -7,12 +7,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import re
 import shutil
 from pathlib import Path
 from typing import Any
 
+_LOGGER = logging.getLogger(__name__)
 COLUMNS = 12
 MAX_ROWS = 12
 MAX_MODULE_BYTES = 64 * 1024
@@ -391,8 +393,13 @@ class Workspace:
     def load_proposal(self) -> dict[str, Any] | None:
         if not (self.proposal / "note.json").is_file():
             return None
-        proposal = _read(self.proposal)
-        proposal["note"] = json.loads((self.proposal / "note.json").read_text("utf-8"))
+        try:
+            proposal = _read(self.proposal)
+            proposal["note"] = json.loads((self.proposal / "note.json").read_text("utf-8"))
+        except (OSError, ValueError) as err:
+            # It must not take the dashboard down with it.
+            _LOGGER.warning("A damaged proposal is left out: %s", err)
+            return None
         return proposal
 
     def versions(self) -> list[int]:

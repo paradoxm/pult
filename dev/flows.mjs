@@ -78,7 +78,7 @@ export default async (page, panel) => {
   });
   await text.press('Enter');
   await page.waitForTimeout(400);
-  ok('what could not be sent comes back', await text.inputValue() === 'half a wish' && await shots.count() === 2 && await panel.locator('.log .error').innerText() === 'Connection lost');
+  ok('what could not be sent comes back', await text.inputValue() === 'half a wish' && await shots.count() === 2 && await panel.locator('.log .error').innerText() === 'Не отправлено: нет связи с Home Assistant');
   await panel.evaluate(node => { node.hass.callWS = node.real; });
   await shots.nth(1).click();
   await paste(1568, 1568);
@@ -156,7 +156,9 @@ export default async (page, panel) => {
   data = await get();
   ok('an impossible layout goes back to the AI once', !!data.proposal && ids(data.proposal).includes('moon'), data.error);
   await press('Вернуть');
-
+  await ask('over the limit');
+  ok('an error is in the language of the person', /^Лимит подписки на ИИ исчерпан\. Попробуйте после 2 января/.test(await panel.locator('.log .error').last().innerText()), await panel.locator('.log').innerText());
+  await page.screenshot({path: '/tmp/f_error.png'});
   await ask('broken please');
   ok('a broken module goes dark alone', await panel.locator('.broken').count() === 1 && await panel.locator('.widget').count() > 5);
   await page.screenshot({path: '/tmp/f3.png'});

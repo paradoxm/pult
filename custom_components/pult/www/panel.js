@@ -14,19 +14,74 @@ const WORDS = {
   en: {ai: 'AI agent', close: 'Close', hello: 'Tell me what to change: add a widget, move one, repaint, draw a new one.',
     events: {keep: 'Kept', revert: 'Put back', undo: 'Undone', stop: 'Stopped'}, ask: 'What should change?', keep: 'Keep', revert: 'Put back', undo: 'Undo', edit: 'Edit', done: 'Done',
     proposed: 'proposed', broken: 'This module does not work', fix: 'Ask AI to fix it', stop: 'Stop', send: 'Send', attach: 'Attach a picture', dropShot: 'Remove the picture', shots: count => (count > 1 ? `Pictures: ${count}` : 'Picture'), badShot: 'This file is not a picture that can be read', manyShots: 'Up to 3 pictures at once',
-    thinking: 'Drawing…', noAi: 'Install the AI Agent add-on to change the dashboard by talking',
-    noToken: 'AI Agent is found, but has no key. Set api_token in its configuration and restart the add-on',
+    thinking: 'Drawing…',
+    noToken: 'AI Agent is found, but has no key. Update it to 1.7.0 or newer and restart it: it makes the key by itself',
+    paused: time => `The limit of the AI plan is almost used up. The work goes on by itself${time ? ` after ${time}` : ' later'}`,
+    mend: (name, id, error) => `The module “${name}” (widget ${id}) does not work: ${error}. Fix it.`,
+    gone: 'The file of this widget is missing', left: 'It tried to open another page', nowhere: id => `There is no page or window “${id}”`,
+    lost: 'No connection to Home Assistant', reload: 'Reload the page',
+    errors: {
+      absent: 'AI Agent is not connected. Install the add-on, or enter its address in the settings of the Pult integration',
+      offline: 'AI Agent does not answer. Check that the add-on is running, then ask again',
+      token: 'AI Agent did not accept the key. Check the key in the settings of the Pult integration',
+      limits: (text, time) => `The limit of the AI plan is used up. Try again ${time ? `after ${time}` : 'later'}`,
+      not_signed_in: 'AI Agent is not signed in to the AI. Open AI Agent, then its terminal, and sign in',
+      not_installed: 'The chosen agent is not installed in AI Agent yet. Open AI Agent and update it there',
+      restarted: 'AI Agent restarted in the middle of the work. Ask again',
+      timeout: 'The AI did not finish in half an hour. Try a smaller request',
+      refused: 'The AI made a change that cannot be shown, so the dashboard is as it was. Try to say it in other words',
+      failed: text => `The AI could not finish: ${text}`,
+      internal: 'It did not work. The details are in the Home Assistant log',
+      unsaved: 'Could not save. Check that Home Assistant has free disk space; the details are in its log',
+      unreadable: 'The files in config/pult may be damaged: restore this folder from a backup',
+      invalid: 'Such a dashboard cannot be saved',
+      busy: 'The AI is changing the dashboard. Go on when it is done',
+      decide: 'First decide whether to keep the proposed change',
+      stale: 'The dashboard was changed on another screen. Here is the new one, try again',
+      off: 'Pult is not running. Wait a minute; if that does not help, turn it on in Settings → Devices & services',
+    },
     up: 'Up', down: 'Down', toLeft: 'Left', toRight: 'Right', left: 'Earlier', right: 'Later', narrower: 'Narrower', wider: 'Wider', lower: 'Lower', taller: 'Taller',
     remove: 'Remove', sure: 'Do it?', code: 'Code', menu: 'Menu', loading: 'Loading…', failed: 'Could not load the dashboard',
-    decide: 'Keep it?', tight: (name, over) => `“${name}” does not fit: ${over} px are cut off at the bottom`, queued: 'Will be done next', unsent: 'Not sent: no connection to Home Assistant', stale: 'The dashboard was changed on another screen. Here is the new one, try again'},
+    decide: 'Keep it?', tight: (name, over) => `“${name}” does not fit: ${over} px are cut off at the bottom`, queued: 'Will be done next', unsent: 'Not sent: no connection to Home Assistant'},
   ru: {ai: 'Агент ИИ', close: 'Закрыть', hello: 'Скажите, что изменить: добавить виджет, переставить, перекрасить, нарисовать новый.',
     events: {keep: 'Оставлено', revert: 'Возвращено как было', undo: 'Отменено', stop: 'Остановлено'}, ask: 'Что изменить?', keep: 'Оставить', revert: 'Вернуть', undo: 'Отменить', edit: 'Правка', done: 'Готово',
     proposed: 'предложено', broken: 'Модуль не работает', fix: 'Попросить ИИ починить', stop: 'Стоп', send: 'Отправить', attach: 'Прикрепить картинку', dropShot: 'Убрать картинку', shots: count => (count > 1 ? `Картинок: ${count}` : 'Картинка'), badShot: 'Этот файл не открывается как картинка', manyShots: 'За раз можно не больше трёх картинок',
-    thinking: 'Рисую…', noAi: 'Чтобы менять дашборд словами, установите аддон AI Agent',
-    noToken: 'AI Agent найден, но в нём нет ключа. Задайте api_token в его конфигурации и перезапустите аддон',
+    thinking: 'Рисую…',
+    noToken: 'AI Agent найден, но в нём нет ключа. Обновите его до версии 1.7.0 или новее и перезапустите: ключ он создаст сам',
+    paused: time => `Лимит подписки на ИИ почти исчерпан. Работа продолжится сама${time ? ` после ${time}` : ' позже'}`,
+    mend: (name, id, error) => `Модуль «${name}» (виджет ${id}) не работает: ${error}. Почини его.`,
+    gone: 'Нет файла этого виджета', left: 'Он пытался открыть другую страницу', nowhere: id => `Нет страницы или окна «${id}»`,
+    lost: 'Нет связи с Home Assistant', reload: 'Обновите страницу',
+    errors: {
+      absent: 'AI Agent не подключён. Установите аддон или укажите его адрес в настройках интеграции «Пульт»',
+      offline: 'AI Agent не отвечает. Проверьте, что аддон запущен, и повторите просьбу',
+      token: 'AI Agent не принял ключ. Проверьте ключ в настройках интеграции «Пульт»',
+      limits: (text, time) => `Лимит подписки на ИИ исчерпан. Попробуйте ${time ? `после ${time}` : 'позже'}`,
+      not_signed_in: 'В AI Agent не выполнен вход в ИИ. Откройте AI Agent, затем терминал, и войдите',
+      not_installed: 'Выбранный агент ещё не установлен в AI Agent. Откройте AI Agent и обновите агента там',
+      restarted: 'AI Agent перезапустился во время работы. Повторите просьбу',
+      timeout: 'ИИ не справился за полчаса. Попросите о чём-нибудь поменьше',
+      refused: 'ИИ предложил изменение, которое нельзя показать, поэтому дашборд остался прежним. Попробуйте сказать иначе',
+      failed: text => `ИИ не смог закончить: ${text}`,
+      internal: 'Не получилось. Подробности в журнале Home Assistant',
+      unsaved: 'Не удалось сохранить. Проверьте, есть ли место на диске Home Assistant; подробности в его журнале',
+      unreadable: 'Возможно, повреждены файлы в папке config/pult: восстановите её из резервной копии',
+      invalid: 'Такой дашборд нельзя сохранить',
+      busy: 'ИИ сейчас меняет дашборд. Продолжите, когда он закончит',
+      decide: 'Сначала решите, оставить ли предложенное изменение',
+      stale: 'Дашборд изменили на другом экране. Теперь показан свежий, повторите правку',
+      off: 'Пульт не запущен. Подождите минуту; если не поможет, включите его в разделе «Настройки → Устройства и службы»',
+    },
     up: 'Вверх', down: 'Вниз', toLeft: 'Влево', toRight: 'Вправо', left: 'Раньше', right: 'Позже', narrower: 'Уже', wider: 'Шире', lower: 'Ниже', taller: 'Выше',
     remove: 'Убрать', sure: 'Выполнить?', code: 'Код', menu: 'Меню', loading: 'Загрузка…', failed: 'Не удалось загрузить дашборд',
-    decide: 'Оставить?', tight: (name, over) => `«${name}» не помещается: снизу срезано ${over} px`, queued: 'Возьмётся следующим', unsent: 'Не отправлено: нет связи с Home Assistant', stale: 'Дашборд изменили на другом экране. Теперь показан свежий, повторите правку'},
+    decide: 'Оставить?', tight: (name, over) => `«${name}» не помещается: снизу срезано ${over} px`, queued: 'Возьмётся следующим', unsent: 'Не отправлено: нет связи с Home Assistant'},
+};
+// What Home Assistant itself answers when a command fails or Pult is not there.
+for (const {errors} of Object.values(WORDS)) Object.assign(errors, {home_assistant_error: errors.off, unknown_command: errors.off, unknown_error: errors.internal});
+
+const moment = (at, lang) => {
+  const date = new Date(at || NaN);
+  return isNaN(date) ? '' : date.toLocaleString(lang, {day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit'});
 };
 
 // The most Claude looks at without shrinking it, and what fits three times in one message of Home Assistant.
@@ -46,6 +101,9 @@ const ANSWERS = new Set(['weather.get_forecasts', 'calendar.get_events', 'todo.g
 const numeric = text => (String(text).trim() ? Number(text) : NaN);
 const untargeted = ({entity_id, device_id, area_id, floor_id, label_id, ...data}) => data;
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+// The library of Home Assistant wraps its own errors once more.
+const lost = error => error?.error?.code === 3;
 
 const el = (tag, props = {}, ...children) => {
   const node = Object.assign(document.createElement(tag), props);
@@ -175,12 +233,13 @@ class Widget {
     let loads = 0;
     // The module is let in only after the first load, so a second one always means it tried to leave.
     this.frame.onload = () => {
-      if (++loads > 1) this.fail('it tried to open another page');
+      if (++loads > 1) this.fail(panel.w.left);
       else this.post({type: 'module', source});
     };
     this.frame.srcdoc = frameHtml(panel.runtime, panel.font, {...panel.view.theme, ...spec.look}, clear);
     this.node.append(this.frame);
     if (proposed) this.node.append(el('span', {className: 'tag', textContent: panel.w.proposed}));
+    if (source === undefined) this.fail(panel.w.gone);
   }
 
   bound(slot, index = 0) {
@@ -235,7 +294,7 @@ class Widget {
     if (data.type === 'call') this.call(data);
     // Activation passes up from a frame, so a module cannot open anything that nobody touched.
     if (data.type === 'open' && navigator.userActivation?.isActive !== false && !this.panel.open(data.id)) {
-      this.fail(`there is no page or window "${data.id}"`);
+      this.fail(this.panel.w.nowhere(data.id));
     }
     if (data.type === 'close' && this.panel.box.contains(this.node)) this.panel.close();
     if (['history', 'statistics', 'image', 'ask'].includes(data.type)) {
@@ -335,7 +394,7 @@ class Widget {
     const box = el('div', {className: 'broken'}, el('b', {textContent: w.broken}), el('small', {textContent: message}));
     if (data.ai && this.panel.hass.user?.is_admin) {
       box.append(el('button', {textContent: w.fix, onclick: () =>
-        this.panel.ask(`The module "${this.spec.module}" (widget ${this.spec.id}) fails: ${message}. Fix it.`)}));
+        this.panel.ask(w.mend(this.spec.module, this.spec.id, message))}));
     }
     this.frame.replaceWith(box);
   }
@@ -418,7 +477,12 @@ class PultPanel extends HTMLElement {
     this.stage = el('div', {className: 'stage'}, this.grid, this.buildWindow(), ...this.buildChat());
     root.append(this.themeStyle, this.nav, this.stage);
     this.grid.textContent = this.w.loading;
-    [this.runtime, this.font] = await Promise.all([RUNTIME, FONT]);
+    try {
+      [this.runtime, this.font] = await Promise.all([RUNTIME, FONT]);
+    } catch {
+      this.trouble(this.w.reload);
+      return;
+    }
     if (!document.getElementById('pult-font')) document.head.append(el('style', {id: 'pult-font', textContent: this.font}));
     await this.load();
     if (this.isConnected) this.subscribe();
@@ -430,7 +494,7 @@ class PultPanel extends HTMLElement {
     this.hass.connection.addEventListener('ready', this.again);
     this.unsubscribe = this.hass.connection.subscribeMessage(event => {
       if (event.type === 'changed') this.load();
-      if (event.type === 'progress' && this.data) { this.data.said = event.text; this.drawChat(); }
+      if (event.type === 'progress' && this.data) { Object.assign(this.data, {said: event.text, paused: event.paused}); this.drawChat(); }
     }, {type: 'pult/subscribe'});
     this.unsubscribe.catch(() => { this.unsubscribe = null; });
   }
@@ -445,12 +509,28 @@ class PultPanel extends HTMLElement {
       this.data = data;
     } catch (error) {
       if (this.saves || turn !== this.turn) return;
-      this.grid.textContent = `${this.w.failed}: ${error.message}`;
+      // What is on the screen stays: the connection tells when it is back.
+      if (!lost(error) || !this.widgets.length) this.trouble(this.explain(error, this.w.lost));
       return;
     }
     this.view = this.data.proposal || this.data.current;
-    if (this.data.proposal) this.editing = false;
-    this.draw();
+    if (this.data.proposal || this.data.busy) this.editing = false;
+    try {
+      this.draw();
+    } catch (error) {
+      console.error(error);
+      this.drawn = false;
+      this.trouble(this.w.errors.unreadable);
+    }
+  }
+
+  trouble(text) { this.grid.textContent = `${this.w.failed}. ${text}`; }
+
+  /** Words for a failed command or a line of the conversation, or its own text when there are none. */
+  explain(error, offline) {
+    if (lost(error)) return offline;
+    const {code, at} = error, text = error.text || error.message || '', known = this.w.errors[code];
+    return typeof known === 'function' ? known(text, moment(at, this.lang)) : known || text;
   }
 
   source(files, name) { return files.modules[name] ?? this.data.builtin[name]; }
@@ -790,13 +870,13 @@ class PultPanel extends HTMLElement {
     // After a restart the conversation is gone, and the proposal still remembers its own part.
     const talk = data.talk.length || !note ? data.talk
       : [...note.asked.map(text => ({who: 'user', text})), {who: 'ai', text: note.said}];
-    const say = ({who, text, pictures}) => line(who, who === 'event' ? w.events[text]
+    const say = ({who, text, pictures, ...more}) => line(who, who === 'event' ? w.events[text] : who === 'error' ? this.explain({text, ...more})
       : [pictures?.length && `▣ ${w.shots(pictures.length)}`, text].filter(Boolean).join('\n'));
     const lines = talk.map(say);
-    if (!data.ai) lines.push(line('ai', data.token_missing ? w.noToken : w.noAi));
+    if (!data.ai) lines.push(line('ai', data.token_missing ? w.noToken : w.errors.absent));
     else if (!lines.length) lines.push(line('ai', w.hello));
     if (data.busy) {
-      lines.push(line('ai now', data.said || w.thinking),
+      lines.push(line('ai now', data.paused ? w.paused(moment(data.paused.at, this.lang)) : data.said || w.thinking),
         el('button', {className: 'stop', textContent: w.stop, onclick: () => this.send({type: 'pult/stop'})}));
       if (data.queued.length) lines.push(...data.queued.map(say), line('event', w.queued));
     }
@@ -823,7 +903,7 @@ class PultPanel extends HTMLElement {
     try {
       return await this.hass.callWS(message);
     } catch (error) {
-      this.failure = error?.code === 'stale' ? this.w.stale : error?.message || error?.error?.message || this.w.unsent;
+      this.failure = this.explain(error, this.w.unsent);
       this.openChat(true);
     }
   }

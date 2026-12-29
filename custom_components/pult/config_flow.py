@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 import voluptuous as vol
@@ -29,6 +30,7 @@ from .const import (
     MODELS,
 )
 
+_LOGGER = logging.getLogger(__name__)
 LINKS = {
     "example": "http://homeassistant.local:7682",
     "install": "https://my.home-assistant.io/redirect/supervisor_add_addon_repository/"
@@ -63,10 +65,11 @@ def _schema(current: dict[str, Any], by_hand: bool) -> vol.Schema:
 
 
 async def _problem(hass: HomeAssistant, data: dict[str, Any]) -> str | None:
+    """A key of `error` in the translations, or None when the AI can be used."""
     if not data.get(CONF_URL):
         return None
     if not data[CONF_URL].startswith(("http://", "https://")):
-        return "the address must start with http://"
+        return "address"
     agent = Agent(
         async_get_clientsession(hass),
         data[CONF_URL],
@@ -77,8 +80,9 @@ async def _problem(hass: HomeAssistant, data: dict[str, Any]) -> str | None:
     try:
         health = await agent.health()
     except AgentError as err:
-        return str(err)
-    return None if health.get("logged_in", True) else f"{data[CONF_AGENT]} is not signed in"
+        _LOGGER.warning("AI Agent cannot be used: %s", err)
+        return err.code
+    return None if health.get("logged_in", True) else "not_signed_in"
 
 
 async def _addon_form(
@@ -86,14 +90,14 @@ async def _addon_form(
 ) -> ConfigFlowResult:
     url, token = await addon.find(flow.hass) or ("", "")
     data = {CONF_AGENT: DEFAULT_AGENT, CONF_MODEL: DEFAULT_MODEL, **current}
-    step_id, reason = "addon_no_token", ""
+    step_id, problem = "addon_no_token", None
     if token:
-        reason = await _problem(flow.hass, {**data, CONF_URL: url, CONF_TOKEN: token}) or ""
-        step_id = "addon_problem" if reason else "addon"
+        problem = await _problem(flow.hass, {**data, CONF_URL: url, CONF_TOKEN: token})
+        step_id = "addon_problem" if problem else "addon"
     return flow.async_show_form(
         step_id=step_id,
         data_schema=_schema(current, by_hand=False),
-        description_placeholders={"reason": reason},
+        errors={"base": problem} if problem else {},
     )
 
 
@@ -103,17 +107,17 @@ class PultConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         if await addon.find(self.hass):
             return await self.async_step_addon()
-        errors, reason = {}, ""
+        errors = {}
         if user_input is not None:
-            reason = await _problem(self.hass, user_input) or ""
-            if not reason:
+            problem = await _problem(self.hass, user_input)
+            if not problem:
                 return self.async_create_entry(title="Pult", data={}, options=user_input)
-            errors["base"] = "agent"
+            errors["base"] = problem
         return self.async_show_form(
             step_id="user",
             data_schema=_schema(user_input or {}, by_hand=True),
             errors=errors,
-            description_placeholders={"reason": reason, **LINKS},
+            description_placeholders=LINKS,
         )
 
     async def async_step_addon(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
@@ -134,17 +138,17 @@ class PultOptionsFlow(OptionsFlow):
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         if not self.config_entry.options.get(CONF_URL) and await addon.find(self.hass):
             return await self.async_step_addon()
-        errors, reason = {}, ""
+        errors = {}
         if user_input is not None:
-            reason = await _problem(self.hass, user_input) or ""
-            if not reason:
+            problem = await _problem(self.hass, user_input)
+            if not problem:
                 return self.async_create_entry(data=user_input)
-            errors["base"] = "agent"
+            errors["base"] = problem
         return self.async_show_form(
             step_id="typed" if self.config_entry.options.get(CONF_URL) else "init",
             data_schema=_schema(user_input or dict(self.config_entry.options), by_hand=True),
             errors=errors,
-            description_placeholders={"reason": reason, **LINKS},
+            description_placeholders=LINKS,
         )
 
     async_step_typed = async_step_init

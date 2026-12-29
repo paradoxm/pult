@@ -98,16 +98,16 @@ pult.module({
     return ctx => {                       // runs now and on every change of state or size
       const it = ctx.it;                  // null when the slot is not bound or the entity is gone
       root.querySelector('.name').textContent = ctx.options.title || it?.name || '';
-      root.querySelector('span').textContent = !it?.ok ? ctx.t('n/a', 'нет связи') : it.state;
+      root.querySelector('span').textContent = !it?.ok ? ctx.t('n/a', 'нет связи') : it.text;
     };
   },
 });
 ```
 
-- `ctx.<slot>` is `{id, name, state, num, on, ok, unit, attr, picture, changed}`, or a list of them for `many`.
+- `ctx.<slot>` is `{id, name, state, text, num, on, ok, unit, attr, picture, changed}`, or a list of them for `many`.
   `ok` is false when the entity is unavailable or has no state yet. `on` is false for off, closed, locked, idle,
   standby, paused, docked, disarmed, not_home, and true for every other state, numbers too: for anything but a
-  plain on and off compare `state`. `num` is the state as a number or null. In a list an entity
+  plain on and off compare `state`. `text` is the state in words of the user's language, with its unit: show it, never `state`. `num` is the state as a number or null. In a list an entity
   that is gone keeps its place with `ok` false, so the position in the list is the `index` for `api`.
 - `ctx`: also `width`, `height` in pixels, `options`, `lang`, `t(en, ru)`, `fmt(number, digits)`.
 - `api.call(slot, service, data, index)` calls a service of that entity's own domain on it alone, and with

@@ -58,9 +58,6 @@
       "not_installed": "The chosen agent is not installed in AI Agent yet. Open AI Agent and update it there.",
       "limits": "The limit of the AI plan is used up.",
       "failed": "This is not the answer Pult expects from AI Agent. Check the address and update AI Agent."
-    },
-    "abort": {
-      "single_instance_allowed": "Pult"
     }
   },
   "options": {

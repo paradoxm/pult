@@ -58,6 +58,8 @@ class Pult:
         self.lines: list[dict[str, Any]] = []
         self.queue: list[tuple[dict[str, Any], str | None, dict[str, Any]]] = []
         self.agent: Agent | None = None
+        self.found: tuple[str, str] | None = None
+        self.search: asyncio.Task[Any] | None = None
 
     def tell(self, event: dict[str, Any]) -> None:
         for listener in list(self.hass.data[DOMAIN]):
@@ -68,7 +70,11 @@ class Pult:
         options = self.entry.options
         if options.get(CONF_URL):
             return options[CONF_URL], options.get(CONF_TOKEN, "")
-        return await addon.find(self.hass)
+        try:
+            self.found = await addon.find(self.hass)
+        except LookupError:
+            pass
+        return self.found
 
     async def snapshot(self) -> dict[str, Any]:
         def read() -> dict[str, Any]:
@@ -81,7 +87,13 @@ class Pult:
                 "versions": len(self.files.versions()),
             }
 
-        found = await self.connection()
+        if not self.search or self.search.done():
+            self.search = self.hass.async_create_background_task(self.connection(), "pult connection")
+        # A busy Supervisor must not keep the dashboard waiting: what was known will do, or a late answer.
+        done, _ = await asyncio.wait({self.search}, timeout=2)
+        found = self.search.result() if done else self.found
+        if not done and not found:
+            self.search.add_done_callback(lambda _: self.found and self.tell({"type": "changed"}))
         async with self.lock:
             files = await self.hass.async_add_executor_job(read)
         return {
@@ -89,6 +101,7 @@ class Pult:
             "ai": bool(found and found[1]),
             "token_missing": bool(found and not found[1]),
             "busy": self.task is not None,
+            "now": time.time() * 1000,
             "said": self.said,
             "paused": self.paused,
             "talk": list(self.talk),
@@ -425,24 +438,28 @@ async def ws_decide(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -
         connection.send_error(msg["id"], "busy", "A change is under way")
         return
 
-    def decide() -> None:
-        if msg["what"] == "undo":
-            pult.files.undo()
-        elif msg["what"] == "keep" and pult.files.proposal.exists():
+    def decide() -> bool:
+        if msg["what"] == "undo" and not pult.files.undo():
+            return False
+        if msg["what"] == "keep" and pult.files.proposal.exists():
             if not (proposal := pult.files.load_proposal()):
                 raise OSError("the proposal cannot be read")
             proposal.pop("note")
             pult.files.save(proposal)
         pult.files.drop_proposal()
+        return True
 
     try:
         async with pult.lock:
-            await hass.async_add_executor_job(decide)
+            done = await hass.async_add_executor_job(decide)
     except InvalidDashboard as err:
         connection.send_error(msg["id"], "invalid", str(err))
         return
     except (OSError, ValueError) as err:
         _unsaved(connection, msg, err)
+        return
+    if not done:
+        connection.send_error(msg["id"], "nothing", "There is no earlier version")
         return
     pult.talk.append({"who": "event", "text": msg["what"]})
     await pult.remember()
@@ -455,6 +472,8 @@ async def ws_decide(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -
         vol.Required("type"): "pult/save",
         vol.Required("layout"): dict,
         vol.Optional("base"): str,
+        # The next touch of the same edit: one edit is one version.
+        vol.Optional("more", default=False): bool,
     }
 )
 @websocket_api.require_admin
@@ -467,7 +486,7 @@ async def ws_save(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -> 
         if revision(current) != msg.get("base"):
             return None
         made = {**current, "layout": msg["layout"]}
-        pult.files.save(made)
+        pult.files.save(made, keep=not msg["more"])
         return revision(made)
 
     try:

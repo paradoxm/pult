@@ -58,9 +58,6 @@
       "not_installed": "Выбранный агент ещё не установлен в AI Agent. Откройте AI Agent и обновите агента там.",
       "limits": "Лимит подписки на ИИ исчерпан.",
       "failed": "Ответ не похож на ответ AI Agent. Проверьте адрес и обновите AI Agent."
-    },
-    "abort": {
-      "single_instance_allowed": "Пульт"
     }
   },
   "options": {

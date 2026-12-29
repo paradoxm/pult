@@ -85,6 +85,45 @@ def test_saving_keeps_the_old_one_and_undo_returns_it(files):
     assert not files.undo()
 
 
+def test_a_full_disk_leaves_undo_working(files, monkeypatch):
+    first = files.load()
+    files.save({**first, "layout": layout(w=5)})
+
+    def cut_short(_, target):
+        target.mkdir()
+        raise OSError("No space left on device")
+
+    with monkeypatch.context() as patch, pytest.raises(OSError):
+        patch.setattr(workspace.shutil, "copytree", cut_short)
+        files.save({**first, "layout": layout(w=6)})
+    assert files.undo()
+    assert files.load() == first
+
+
+def test_undo_passes_over_a_damaged_version(files):
+    first = files.load()
+    files.save({**first, "layout": layout(w=5)})
+    files.save({**first, "layout": layout(w=6)})
+    (files.history / "2" / "layout.json").write_text("{")
+    assert files.undo()
+    assert files.load() == first
+    assert files.versions() == []
+
+
+def test_one_edit_is_one_version(files):
+    first = files.load()
+    files.save({**first, "layout": layout(w=5)})
+    files.save({**first, "layout": layout(w=6)}, keep=False)
+    assert files.undo()
+    assert files.load() == first
+
+
+def test_a_theme_never_lacks_what_the_panel_needs(files):
+    whole = files.load()["theme"]
+    (files.current / "theme.json").write_text('{"bg": "#111111", "surface": "#222222"}')
+    assert files.load()["theme"] == {**whole, "bg": "#111111", "surface": "#222222"}
+
+
 def test_a_refused_dashboard_changes_nothing(files):
     old = files.load()
     with pytest.raises(Invalid):

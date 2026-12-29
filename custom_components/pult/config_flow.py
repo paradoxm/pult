@@ -64,6 +64,13 @@ def _schema(current: dict[str, Any], by_hand: bool) -> vol.Schema:
     )
 
 
+async def _find(hass: HomeAssistant) -> tuple[str, str] | None:
+    try:
+        return await addon.find(hass)
+    except LookupError:
+        return None
+
+
 async def _problem(hass: HomeAssistant, data: dict[str, Any]) -> str | None:
     """A key of `error` in the translations, or None when the AI can be used."""
     if not data.get(CONF_URL):
@@ -90,7 +97,7 @@ async def _problem(hass: HomeAssistant, data: dict[str, Any]) -> str | None:
 async def _addon_form(
     flow: ConfigFlow | OptionsFlow, current: dict[str, Any]
 ) -> ConfigFlowResult:
-    url, token = await addon.find(flow.hass) or ("", "")
+    url, token = await _find(flow.hass) or ("", "")
     data = {CONF_AGENT: DEFAULT_AGENT, CONF_MODEL: DEFAULT_MODEL, **current}
     step_id, problem = "addon_no_token", None
     if token:
@@ -107,7 +114,7 @@ class PultConfigFlow(ConfigFlow, domain=DOMAIN):
     VERSION = 1
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        if await addon.find(self.hass):
+        if await _find(self.hass):
             return await self.async_step_addon()
         errors = {}
         if user_input is not None:
@@ -138,7 +145,7 @@ class PultConfigFlow(ConfigFlow, domain=DOMAIN):
 
 class PultOptionsFlow(OptionsFlow):
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        if not self.config_entry.options.get(CONF_URL) and await addon.find(self.hass):
+        if not self.config_entry.options.get(CONF_URL) and await _find(self.hass):
             return await self.async_step_addon()
         errors = {}
         if user_input is not None:

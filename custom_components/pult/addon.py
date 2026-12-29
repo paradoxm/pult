@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import logging
+import re
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.hassio import is_hassio
 
 _LOGGER = logging.getLogger(__name__)
 PORT = 7682
+# The part before the name depends on the repository the add-on was installed from.
+SLUG = re.compile(r"([0-9a-f]{8}|local)_ai_agent")
 
 
 async def find(hass: HomeAssistant) -> tuple[str, str] | None:
@@ -20,8 +23,7 @@ async def find(hass: HomeAssistant) -> tuple[str, str] | None:
 
     try:
         addons = get_supervisor_client(hass).addons
-        # The part before the name depends on the repository the add-on was installed from.
-        slug = next((a.slug for a in await addons.list() if a.slug.endswith("_ai_agent")), None)
+        slug = next((a.slug for a in await addons.list() if SLUG.fullmatch(a.slug)), None)
         if slug is None:
             return None
         info = await addons.addon_info(slug)

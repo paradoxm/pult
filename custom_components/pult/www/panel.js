@@ -19,7 +19,7 @@ const WORDS = {
     paused: time => `The limit of the AI plan is almost used up. The work goes on by itself${time ? ` after ${time}` : ' later'}`,
     mend: (name, id, error) => `The module “${name}” (widget ${id}) does not work: ${error}. Fix it.`,
     gone: 'The file of this widget is missing', left: 'It tried to open another page', nowhere: id => `There is no page or window “${id}”`,
-    lost: 'No connection to Home Assistant', reload: 'Reload the page',
+    lost: 'No connection to Home Assistant', reload: 'Reload the page', former: 'Put back the version before',
     errors: {
       absent: 'AI Agent is not connected. Install the add-on, or enter its address in the settings of the Pult integration',
       offline: 'AI Agent does not answer. Check that the add-on is running, then ask again',
@@ -33,7 +33,8 @@ const WORDS = {
       failed: text => `The AI could not finish: ${text}`,
       internal: 'It did not work. The details are in the Home Assistant log',
       unsaved: 'Could not save. Check that Home Assistant has free disk space; the details are in its log',
-      unreadable: 'The files in config/pult may be damaged: restore this folder from a backup',
+      unreadable: 'The files in config/pult may be damaged. Put back the version before, or restore this folder from a backup',
+      nothing: 'There is no earlier version',
       invalid: text => `Such a dashboard cannot be saved: ${text}`,
       busy: 'The AI is changing the dashboard. Go on when it is done',
       decide: 'First decide whether to keep the proposed change',
@@ -51,7 +52,7 @@ const WORDS = {
     paused: time => `Лимит подписки на ИИ почти исчерпан. Работа продолжится сама${time ? ` после ${time}` : ' позже'}`,
     mend: (name, id, error) => `Модуль «${name}» (виджет ${id}) не работает: ${error}. Почини его.`,
     gone: 'Нет файла этого виджета', left: 'Он пытался открыть другую страницу', nowhere: id => `Нет страницы или окна «${id}»`,
-    lost: 'Нет связи с Home Assistant', reload: 'Обновите страницу',
+    lost: 'Нет связи с Home Assistant', reload: 'Обновите страницу', former: 'Вернуть прежнюю версию',
     errors: {
       absent: 'AI Agent не подключён. Установите аддон или укажите его адрес в настройках интеграции «Пульт»',
       offline: 'AI Agent не отвечает. Проверьте, что аддон запущен, и повторите просьбу',
@@ -65,7 +66,8 @@ const WORDS = {
       failed: text => `ИИ не смог закончить: ${text}`,
       internal: 'Не получилось. Подробности в журнале Home Assistant',
       unsaved: 'Не удалось сохранить. Проверьте, есть ли место на диске Home Assistant; подробности в его журнале',
-      unreadable: 'Возможно, повреждены файлы в папке config/pult: восстановите её из резервной копии',
+      unreadable: 'Возможно, повреждены файлы в папке config/pult. Верните прежнюю версию или восстановите эту папку из резервной копии',
+      nothing: 'Прежних версий нет',
       invalid: text => `Такой дашборд нельзя сохранить: ${text}`,
       busy: 'ИИ сейчас меняет дашборд. Продолжите, когда он закончит',
       decide: 'Сначала решите, оставить ли предложенное изменение',
@@ -148,7 +150,7 @@ button:focus-visible{outline:2px solid var(--ai);outline-offset:-2px}svg{display
 <body><div id="root"></div><script>${runtime}</script></body></html>`;
 
 // It keeps its place in a list: a module names an entity by its number there.
-const missing = id => ({id, name: id, state: 'unavailable', num: null, on: false, ok: false, unit: '', attr: {}, picture: false, changed: null});
+const missing = id => ({id, name: id, state: 'unavailable', text: '', num: null, on: false, ok: false, unit: '', attr: {}, picture: false, changed: null});
 
 // What is typed and not sent lives as long as the tab, whatever page is opened in between.
 const store = (key, value) => {
@@ -255,6 +257,7 @@ class Widget {
     const {access_token, entity_picture, ...attr} = state.attributes;
     return {
       id, name: state.attributes.friendly_name || id, state: state.state,
+      text: this.panel.hass.formatEntityState?.(state) ?? state.state,
       num: Number.isFinite(num) ? num : null,
       on: !['off', 'unavailable', 'unknown', 'closed', 'idle', 'standby', 'paused', 'locked', 'not_home', 'docked', 'disarmed'].includes(state.state),
       ok: state.state !== 'unavailable' && (state.state !== 'unknown' || UNUSED.has(id.split('.')[0])),
@@ -268,8 +271,10 @@ class Widget {
     const {hass} = this.panel;
     const ids = Object.values(this.spec.bind || {}).flat();
     const now = ids.map(id => hass.states[id]);
-    if (!force && this.sent && now.every((state, i) => state === this.sent[i])) return;
+    // The words for states come later than the states.
+    if (!force && this.sent && this.format === hass.formatEntityState && now.every((state, i) => state === this.sent[i])) return;
     this.sent = now;
+    this.format = hass.formatEntityState;
     const slots = {};
     for (const [slot, bound] of Object.entries(this.spec.bind || {})) {
       slots[slot] = Array.isArray(bound) ? bound.map(id => this.entity(id) || missing(id)) : this.entity(bound);
@@ -323,7 +328,8 @@ class Widget {
       }
       // The code goes from the person to Home Assistant; the module never sees it.
       let code;
-      if (domain === 'alarm_control_panel' && mine.some(id => attributes(id).code_format && (service === 'alarm_disarm' || attributes(id).code_arm_required))) {
+      if (domain === 'alarm_control_panel' && mine.some(id => attributes(id).code_format && (service === 'alarm_disarm' || attributes(id).code_arm_required))
+        || domain === 'lock' && (await Promise.all(mine.map(id => attributes(id).code_format && this.codeless(id)))).some(Boolean)) {
         code = prompt(w.code);
         if (!code) continue;
       }
@@ -331,6 +337,12 @@ class Widget {
       hass.callService(domain, service, code ? {...safe, code} : safe, {entity_id: mine.length > 1 ? mine : mine[0]})
         ?.catch?.(() => this.push(true));
     }
+  }
+
+  /** Whether Home Assistant has no code of its own for this lock. */
+  async codeless(id) {
+    const entry = await this.panel.hass.callWS({type: 'config/entity_registry/get', entity_id: id}).catch(() => null);
+    return !entry?.options?.lock?.default_code;
   }
 
   async ask({slot, index, what, data}) {
@@ -510,7 +522,7 @@ class PultPanel extends HTMLElement {
     } catch (error) {
       if (this.saves || turn !== this.turn) return;
       // What is on the screen stays: the connection tells when it is back.
-      if (!lost(error) || !this.widgets.length) this.trouble(this.explain(error, this.w.lost));
+      if (!lost(error) || !this.widgets.length) this.trouble(this.explain(error, this.w.lost), error?.code === 'unreadable');
       return;
     }
     this.view = this.data.proposal || this.data.current;
@@ -520,11 +532,20 @@ class PultPanel extends HTMLElement {
     } catch (error) {
       console.error(error);
       this.drawn = false;
-      this.trouble(this.w.errors.unreadable);
+      this.trouble(this.w.errors.unreadable, true);
     }
   }
 
-  trouble(text) { this.grid.textContent = `${this.w.failed}. ${text}`; }
+  trouble(text, damaged) {
+    this.grid.textContent = `${this.w.failed}. ${text}`;
+    if (!damaged || !this.hass.user?.is_admin) return;
+    this.grid.append(el('br'), el('button', {className: 'stop', textContent: this.w.former, onclick: async () => {
+      try {
+        await this.hass.callWS({type: 'pult/decide', what: 'undo'});
+        this.load();
+      } catch (error) { this.trouble(this.explain(error, this.w.lost)); }
+    }}));
+  }
 
   /** Words for a failed command or a line of the conversation, or its own text when there are none. */
   explain(error, offline) {
@@ -609,8 +630,11 @@ class PultPanel extends HTMLElement {
     const {states} = this.hass, was = this.held.get(key) || {on: false};
     const event = show.entity.startsWith('event.');
     const stay = (show.stay ?? (event ? 30 : 0)) * 1000;
-    // The state of an event is the moment it last happened.
-    let on = event ? Date.now() - Date.parse(states[show.entity]?.state) < stay : met(show, states);
+    // The state of an event is the moment it last happened, by the clock of the server. The clock of this
+    // screen may be wrong, so what happens while somebody looks counts from now.
+    const state = states[show.entity]?.state, stamp = state === 'unknown' ? 0 : Date.parse(state) || was.stamp;
+    const at = stamp > was.stamp ? Date.now() : was.at ?? stamp;
+    let on = event ? Date.now() - at < stay : met(show, states);
     if (on === null) {
       if (!was.ended) return was.on;
       on = false;
@@ -620,7 +644,7 @@ class PultPanel extends HTMLElement {
       ended = was.ended ?? Date.now();
       on = Date.now() - ended < stay;
     }
-    this.held.set(key, {on, ended});
+    this.held.set(key, {on, ended, stamp, at});
     return on;
   }
 
@@ -659,7 +683,7 @@ class PultPanel extends HTMLElement {
     const undo = admin && this.data.versions && !this.data.proposal
       ? el('button', {textContent: this.w.undo, onclick: () => this.decide('undo')}) : '';
     const edit = admin && !this.data.proposal && !this.data.busy ? el('button', {textContent: this.editing ? this.w.done : this.w.edit,
-      onclick: () => { this.editing = !this.editing; this.selected = null; this.draw(); }}) : '';
+      onclick: () => { this.editing = !this.editing; this.selected = this.mine = null; this.draw(); }}) : '';
     if (none) {
       // With no tabs the way to editing is the AI window, and to the menu too where the sidebar is hidden.
       for (const [button, icon] of [[undo, UNDO], [edit, this.editing ? DONE : EDIT]]) {
@@ -697,7 +721,7 @@ class PultPanel extends HTMLElement {
     }
     const kept = new Set(this.widgets);
     for (const widget of old) if (!kept.has(widget)) widget.node.remove();
-    for (const child of [...this.grid.childNodes]) if (child.nodeType === Node.TEXT_NODE) child.remove();
+    for (const child of [...this.grid.childNodes]) if (!child.classList?.contains('widget')) child.remove();
     this.grid.inert = !!open;
     for (const {node} of this.widgets) if (node.parentNode === this.stage) node.inert = !!open;
     this.grid.classList.toggle('editing', !!this.editing);
@@ -782,7 +806,7 @@ class PultPanel extends HTMLElement {
   /** The button in the corner and the conversation it opens. Built once, so that a draft is never lost. */
   buildChat() {
     const {w} = this;
-    this.spark = el('button', {className: 'spark', innerHTML: SPARK, onclick: () => this.openChat(!this.chatOpen)});
+    this.spark = el('button', {className: 'spark', innerHTML: SPARK, hidden: true, onclick: () => this.openChat(!this.chatOpen)});
     this.log = el('div', {className: 'log', role: 'log', tabIndex: 0});
     this.choice = el('div', {className: 'choice'},
       el('button', {className: 'keep', textContent: w.keep, onclick: () => this.decide('keep')}),
@@ -924,8 +948,9 @@ class PultPanel extends HTMLElement {
     this.saves++;
     // One after another: each stands on the revision the one before it made.
     this.saving = this.saving.then(async () => {
-      const saved = await this.send({type: 'pult/save', layout, base: this.data.revision});
-      if (saved) this.data.revision = saved.revision;
+      const base = this.data.revision;
+      const saved = await this.send({type: 'pult/save', layout, base, more: this.mine === base});
+      if (saved) this.mine = this.data.revision = saved.revision;
       this.saves--;
       this.load();
     });

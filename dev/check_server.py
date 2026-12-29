@@ -86,6 +86,13 @@ async def main():
         ok("an edit of an older dashboard is refused", late.get("code") == "stale" and data["current"]["layout"] == first, late)
         late = await screen("pult/save", layout=second)
         ok("and so is one that does not say", late.get("code") == "stale", late)
+        again = await screen("pult/save", layout=second, base=data["revision"], more=True)
+        ok("the next touch of an edit is not a version", (await screen("pult/get"))["versions"] == data["versions"] == 1, again)
+        await screen("pult/decide", what="undo")
+        ok("undo takes back the whole edit", (await screen("pult/get"))["current"]["layout"] == start["current"]["layout"])
+        ok("and then there is nothing to undo", (await screen("pult/decide", what="undo")).get("code") == "nothing")
+        saved = await screen("pult/save", layout=first, base=start["revision"])
+        data = await screen("pult/get")
         ok("a save tells the new revision", saved == {"revision": data["revision"]}, saved)
 
         await screen("pult/ask", text="add a moon")

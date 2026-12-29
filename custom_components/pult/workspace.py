@@ -320,11 +320,15 @@ def check_module(name: str, source: str) -> None:
 
 def _read(folder: Path) -> dict[str, Any]:
     style = folder / "style.md"
+    theme = json.loads((folder / "theme.json").read_text("utf-8"))
+    if isinstance(theme, dict):
+        # The panel cannot do without any of these, whoever dropped one.
+        theme = {**json.loads((BUILTIN / "theme.json").read_text("utf-8")), **theme}
     return {
         # Only a home that has changed its style keeps one of its own.
         **({"style": style.read_text("utf-8")} if style.is_file() else {}),
         "layout": json.loads((folder / "layout.json").read_text("utf-8")),
-        "theme": json.loads((folder / "theme.json").read_text("utf-8")),
+        "theme": theme,
         "modules": {p.stem: p.read_text("utf-8") for p in sorted(folder.glob("modules/*.js"))},
     }
 
@@ -443,12 +447,19 @@ class Workspace:
             self.proposal.rename(gone)
         shutil.rmtree(gone, ignore_errors=True)
 
-    def save(self, dashboard: dict[str, Any]) -> None:
-        """Make it the dashboard and keep the one it replaces."""
+    def save(self, dashboard: dict[str, Any], keep: bool = True) -> None:
+        """Make it the dashboard and, unless told otherwise, keep the one it replaces."""
         self.check(dashboard)
+        if not keep:
+            _write(self.current, dashboard)
+            return
         versions = self.versions()
         self.history.mkdir(parents=True, exist_ok=True)
-        shutil.copytree(self.current, self.history / str(versions[-1] + 1 if versions else 1))
+        # A copy cut short must not become a version that cannot be put back.
+        fresh = self.history / "new"
+        shutil.rmtree(fresh, ignore_errors=True)
+        shutil.copytree(self.current, fresh)
+        fresh.rename(self.history / str(versions[-1] + 1 if versions else 1))
         for stale in versions[: max(0, len(versions) + 1 - KEEP_VERSIONS)]:
             shutil.rmtree(self.history / str(stale), ignore_errors=True)
         _write(self.current, dashboard)

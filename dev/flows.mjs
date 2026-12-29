@@ -204,8 +204,7 @@ export default async (page, panel) => {
     }, pause);
     ok(`quick touches all count, ${pause} ms apart`, before === after, `${before} ${after}`);
   }
-  for (let step = 0; step < 24; step++) { await ws({type: 'pult/decide', what: 'undo'}); }
   await press('Готово');
   await press('Отменить');
-  ok('and can be undone', ids((await get()).current) === before);
+  ok('and can be undone at once', ids((await get()).current) === before);
 };

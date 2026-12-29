@@ -58,6 +58,7 @@ class Pult:
         self.lines: list[dict[str, Any]] = []
         self.queue: list[tuple[dict[str, Any], str | None, dict[str, Any]]] = []
         self.agent: Agent | None = None
+        self.found: tuple[str, str] | None = None
 
     def tell(self, event: dict[str, Any]) -> None:
         for listener in list(self.hass.data[DOMAIN]):
@@ -81,7 +82,13 @@ class Pult:
                 "versions": len(self.files.versions()),
             }
 
-        found = await self.connection()
+        try:
+            # A busy Supervisor must not keep the dashboard waiting for what was known a minute ago.
+            async with asyncio.timeout(2 if self.found else None):
+                self.found = await self.connection()
+        except TimeoutError:
+            pass
+        found = self.found
         async with self.lock:
             files = await self.hass.async_add_executor_job(read)
         return {
@@ -425,24 +432,28 @@ async def ws_decide(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -
         connection.send_error(msg["id"], "busy", "A change is under way")
         return
 
-    def decide() -> None:
-        if msg["what"] == "undo":
-            pult.files.undo()
-        elif msg["what"] == "keep" and pult.files.proposal.exists():
+    def decide() -> bool:
+        if msg["what"] == "undo" and not pult.files.undo():
+            return False
+        if msg["what"] == "keep" and pult.files.proposal.exists():
             if not (proposal := pult.files.load_proposal()):
                 raise OSError("the proposal cannot be read")
             proposal.pop("note")
             pult.files.save(proposal)
         pult.files.drop_proposal()
+        return True
 
     try:
         async with pult.lock:
-            await hass.async_add_executor_job(decide)
+            done = await hass.async_add_executor_job(decide)
     except InvalidDashboard as err:
         connection.send_error(msg["id"], "invalid", str(err))
         return
     except (OSError, ValueError) as err:
         _unsaved(connection, msg, err)
+        return
+    if not done:
+        connection.send_error(msg["id"], "nothing", "There is no earlier version")
         return
     pult.talk.append({"who": "event", "text": msg["what"]})
     await pult.remember()
@@ -455,6 +466,8 @@ async def ws_decide(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -
         vol.Required("type"): "pult/save",
         vol.Required("layout"): dict,
         vol.Optional("base"): str,
+        # The next touch of the same edit: one edit is one version.
+        vol.Optional("more", default=False): bool,
     }
 )
 @websocket_api.require_admin
@@ -467,7 +480,7 @@ async def ws_save(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -> 
         if revision(current) != msg.get("base"):
             return None
         made = {**current, "layout": msg["layout"]}
-        pult.files.save(made)
+        pult.files.save(made, keep=not msg["more"])
         return revision(made)
 
     try:

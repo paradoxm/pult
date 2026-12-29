@@ -100,8 +100,18 @@ class Agent:
     async def health(self) -> dict[str, Any]:
         return await self._call("GET", f"/health?agent={self._agent}")
 
+    async def _patient(self, path: str, raw: bool = False) -> Any:
+        """Read something of a job, over a short loss of the connection too."""
+        for left in range(MAX_LOST, -1, -1):
+            try:
+                return await self._call("GET", path, raw)
+            except AgentError as err:
+                if err.code != "offline" or not left:
+                    raise
+            await asyncio.sleep(LOST_PAUSE)
+
     async def _file(self, job_id: str, path: str) -> str:
-        data = await self._call("GET", f"/jobs/{job_id}/files/{quote(path)}", raw=True)
+        data = await self._patient(f"/jobs/{job_id}/files/{quote(path)}", raw=True)
         return data.decode("utf-8", "replace")
 
     async def say(self, text: str, pictures: dict[str, bytes]) -> bool:
@@ -146,17 +156,9 @@ class Agent:
                 await self._call("PUT", f"/jobs/{job_id}/files/{quote(name)}", data=data)
             await self._call("POST", f"/jobs/{job_id}/start")
             self._job = job_id
-            polls = lost = 0
+            polls = 0
             while polls < MAX_POLLS:
-                try:
-                    state = await self._call("GET", f"/jobs/{job_id}?wait={WAIT}")
-                except AgentError as err:
-                    lost += 1
-                    if err.code != "offline" or lost > MAX_LOST:
-                        raise
-                    await asyncio.sleep(LOST_PAUSE)
-                    continue
-                lost = 0
+                state = await self._patient(f"/jobs/{job_id}?wait={WAIT}")
                 if state["status"] in ("done", "failed"):
                     done = True
                     break

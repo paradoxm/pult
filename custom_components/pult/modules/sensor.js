@@ -10,7 +10,7 @@ pult.module({
     root.querySelector('button').onclick = () => api.more('value');
     return ctx => {
       const {value} = ctx, moment = value?.attr.device_class === 'timestamp';
-      const text = !value?.ok ? '–' : moment ? new Date(value.state).toLocaleString(ctx.lang, {day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit'}) : value.num !== null ? ctx.fmt(value.num) : value.state;
+      const text = !value?.ok ? '–' : moment ? new Date(value.state).toLocaleString(ctx.lang, {day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit'}) : value.num !== null ? ctx.fmt(value.num) : value.text;
       root.querySelector('.num').style.fontSize = `${Math.min(ctx.height * .5, ctx.width / Math.max(3, text.length + (value?.unit.length || 0) * .5) * 1.5, 90)}px`;
       root.querySelector('.num span').textContent = text;
       root.querySelector('i').textContent = value?.ok ? value.unit : '';

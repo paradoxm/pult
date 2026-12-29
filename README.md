@@ -33,7 +33,7 @@ lights blue"*. The change appears on the screen, marked as proposed, with two bu
 - **Another view for the phone**: *"on the phone show only the lights and the alarm"*.
 - **Tabs** at the top, at the bottom, on the left, or none.
 - **Everything on the page is a module**: one small JavaScript file that you or the AI can change.
-- **Undo.** The last 50 versions are kept.
+- **Undo.** The last 50 versions are kept; one round of editing by hand is one version.
 - **Show it.** Paste a screenshot with an arrow on it (Ctrl+V) or attach a picture: *"make this one smaller"*.
 - **Add while it works.** Send the next message without waiting: the AI takes it in as it goes, or right after.
 - **It remembers.** *"Bigger"*, *"no, the other one"*, an answer to its question: the AI knows what you talked

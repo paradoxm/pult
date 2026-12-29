@@ -13,7 +13,7 @@ export default async (page, panel) => {
     add('light.plain', 'on', {supported_color_modes: ['onoff']});
     add('sensor.when', '2026-12-28T10:00:00+00:00', {device_class: 'timestamp'});
     add('sensor.ip', '10.10.2.20'); add('sensor.empty', ''); add('sensor.number', '21.5');
-    const hass = {states, callService: async (domain, service, data, target) => { calls.push([service, String(target.entity_id)]); }};
+    const hass = {states, callService: async (domain, service, data, target) => { if (domain === 'lock') codes.push(`${target.entity_id} ${data.code}`); calls.push([service, String(target.entity_id)]); }};
     const {runtime, font, view, w, data} = panel;
     const stand = {hass, runtime, font, view, w, data, lang: 'ru'};
     const frames = [];
@@ -36,11 +36,23 @@ export default async (page, panel) => {
     make({l: ['light.gone', 'light.a', 'light.c']}, run(`api.call('l', 'toggle', {}, ctx.l.findIndex(item => item.id === 'light.a'));`));
     add('cover.blind', 'open', {device_class: 'blind'}); add('cover.gate', 'closed', {device_class: 'gate'});
     const asked = [], confirm = window.confirm;
-    window.confirm = text => { asked.push(text); return false; };
-    hass.callWS = async message => (message.type === 'call_service' ? {response: {[message.target.entity_id]: {forecast: [1]}}} : {'light.a': [{lu: 1, s: 'on'}]});
+    add('lock.a', 'locked', {code_format: '^\\d{4}$', friendly_name: 'Lock A'}); add('lock.known', 'locked', {code_format: '^\\d{4}$', friendly_name: 'Lock B'});
+    const codes = [], prompt = window.prompt;
+    window.prompt = () => { codes.push('asked'); return '1234'; };
+    window.confirm = text => { if (text.startsWith('Lock')) return true; asked.push(text); return false; };
+    hass.callWS = async message => (message.type === 'config/entity_registry/get' ? {options: message.entity_id === 'lock.known' ? {lock: {default_code: '1'}} : {}} : message.type === 'call_service' ? {response: {[message.target.entity_id]: {forecast: [1]}}} : {'light.a': [{lu: 1, s: 'on'}]});
     add('weather.home', 'sunny');
     const all = make({l: ['light.gone', 'light.a', 'light.c'], b: 'cover.blind', g: 'cover.gate', w: 'weather.home'}, run(`api.call('l', 'turn_off', {}, 'all'); api.call('b', 'open_cover'); api.call('g', 'open_cover');
       Promise.all([api.ask('w', 'get_forecasts', {type: 'daily'}), api.ask('l', 'turn_on', {}, 1), api.states('l', 24, 1)]).then(answers => say(JSON.stringify(answers)));`));
+    make({a: 'lock.a', b: 'lock.known'}, run(`api.call('a', 'unlock'); setTimeout(() => api.call('b', 'unlock'), 300);`));
+    add('binary_sensor.co', 'on', {device_class: 'carbon_monoxide'}); add('binary_sensor.cell', 'on', {device_class: 'battery'}); add('sensor.cell', '80', {device_class: 'battery'});
+    const alerts = make({watch: ['sensor.cell', 'binary_sensor.cell', 'binary_sensor.co']}, data.builtin.alerts.replace('const room =', "parent.postMessage({type: 'said', text: found.map(item => item.id).join()}, '*'); const room ="));
+    // A screen whose clock is 40 seconds ahead of the server.
+    const bell = {hass: {states: {}}, held: new Map()}, now = Date.now();
+    const rings = [now - 3600e3, now - 40e3, null, now - 40e3].map(at => {
+      bell.hass.states['event.bell'] = {state: at ? new Date(at).toISOString() : 'unavailable'};
+      return panel.holds.call(bell, 'k', {entity: 'event.bell'});
+    });
     const direct = make({}, run(`try { ${dial} say('made'); } catch (error) { say(error.name); }`));
     const xml = `<!DOCTYPE d [<!ENTITY e "<iframe xmlns='http://www.w3.org/1999/xhtml' s&#114;cdoc='x'/>">]><d>&e;</d>`;
     const nested = [
@@ -54,8 +66,9 @@ export default async (page, panel) => {
     const lamp = make({light: 'light.plain'}, data.builtin.light.replace('svg.onkeydown = ', 'setTimeout(() => { svg.onkeydown({key: "ArrowUp"}); svg.onkeydown({key: "ArrowDown"}); }, 900); svg.onkeydown = '));
     await new Promise(done => setTimeout(done, 4000));
     window.confirm = confirm;
+    window.prompt = prompt;
     const result = {
-      all: all.said, asked,
+      all: all.said, asked, codes, rings, alerts: alerts.said[0],
       calls, direct: direct.said, nested: nested.map(widget => widget.said.join()), lamp: lamp.failed,
       numbers: ['when', 'ip', 'empty', 'number'].map(id => lamp.entity(`sensor.${id}`).num),
     };
@@ -79,6 +92,9 @@ export default async (page, panel) => {
   ok('a blind moves at once, a gate asks', seen.calls.some(call => call[1] === 'cover.blind') && !seen.calls.some(call => call[1] === 'cover.gate') && seen.asked.length === 1, seen.asked);
   ok('a module gets a forecast and states, and no more', seen.all.join() === '[{"forecast":[1]},null,[[1000,"on"]]]', seen.all);
   ok('up and down on a plain lamp are on and off', seen.calls.filter(call => call[1] === 'light.plain').map(call => call[0]).join() === 'turn_on,turn_off', seen);
+  ok('a lock asks for its code unless Home Assistant has one', seen.codes.join() === 'asked,lock.a 1234,lock.known undefined', seen.codes);
+  ok('carbon monoxide comes first, and a low battery with no number is seen', seen.alerts === 'binary_sensor.co,binary_sensor.cell', seen.alerts);
+  ok('a ring is seen by a screen whose clock is ahead', seen.rings.join() === 'false,true,true,true', seen.rings);
   ok('a module cannot make a call', seen.direct.join() === 'ReferenceError', seen.direct);
   ok('nor from a frame of its own', seen.nested.every(said => said === 'stopped'), seen.nested);
   ok('nothing left the browser', packets === 0, packets);

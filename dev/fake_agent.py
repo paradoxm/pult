@@ -116,6 +116,9 @@ async def show(request):
 async def fetch(request):
     job, path = JOBS[request.match_info["id"]], request.match_info["path"]
     side, name = path.split("/", 1)
+    if "blink" in job["prompt"] and not job.get("dropped"):
+        job["dropped"] = True
+        request.transport.close()
     return web.Response(text=job[side][name])
 
 

@@ -13,7 +13,7 @@ from homeassistant.helpers import (
     floor_registry as fr,
 )
 
-ALERTS = {"door", "window", "opening", "garage_door", "moisture", "smoke", "gas", "problem"}
+ALERTS = {"door", "window", "opening", "garage_door", "moisture", "smoke", "gas", "carbon_monoxide", "problem"}
 
 
 # What a widget can be told to do. Other attributes are given by name only: some hold places and keys.
@@ -123,7 +123,9 @@ def starting_layout(hass: HomeAssistant) -> dict[str, Any]:
     weather = next((i["id"] for i in items if i["id"].startswith("weather.")), None)
     watched = [i["id"] for i in items if i.get("device_class") in ALERTS and "binary_" in i["id"]]
     watched += [
-        i["id"] for i in items if i.get("device_class") == "battery" and i["id"].startswith("sensor.")
+        i["id"]
+        for i in items
+        if i.get("device_class") == "battery" and i["id"].startswith(("sensor.", "binary_sensor."))
     ]
     home = [
         widget("clock", 4, 1, {"weather": weather} if weather else {}),

@@ -18,6 +18,7 @@ from homeassistant.components.frontend import async_remove_panel
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.loader import async_get_integration
 
@@ -335,7 +336,7 @@ def _picture(value: Any) -> bytes:
 def _pult(hass: HomeAssistant) -> Pult:
     entries = hass.config_entries.async_loaded_entries(DOMAIN)
     if not entries:
-        raise InvalidDashboard("Pult is not set up")
+        raise HomeAssistantError("Pult is not set up")
     return entries[0].runtime_data
 
 
@@ -347,7 +348,7 @@ async def ws_get(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -> N
         if not connection.user.is_admin:
             found.update(talk=[], queued=[], said="", proposal=None)
         connection.send_result(msg["id"], found)
-    except (InvalidDashboard, OSError, ValueError) as err:
+    except (HomeAssistantError, InvalidDashboard, OSError, ValueError) as err:
         connection.send_error(msg["id"], "unreadable", str(err))
 
 

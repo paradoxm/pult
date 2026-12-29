@@ -2,7 +2,7 @@
 
 **A Home Assistant dashboard you change by talking to it.**
 
-https://github.com/user-attachments/assets/a5684595-3031-4ee4-a4d9-a5fdcc802d2c
+https://github.com/user-attachments/assets/4d77c5f0-6cd8-4e9a-8dfa-5b16381eb8a6
 
 ![Pult](docs/pult.png)
 

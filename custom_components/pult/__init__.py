@@ -124,13 +124,11 @@ class Pult:
         self, text: str, page: str | None, screen: dict[str, Any], pictures: list[bytes]
     ) -> None:
         line: dict[str, Any] = {"who": "user", "text": text}
-        if pictures:
-            new = {f"{time.time_ns()}-{i}.jpg": data for i, data in enumerate(pictures, 1)}
+        new = {f"{time.time_ns()}-{i}.jpg": data for i, data in enumerate(pictures, 1)}
+        if new:
             line["pictures"] = list(new)
             self.pictures = dict([*self.pictures.items(), *new.items()][-PICTURES:])
-        if self.task and self.agent and await self.agent.say(
-            text + self.shown(line), new if pictures else {}
-        ):
+        if self.task and self.agent and await self.agent.say(text + self.shown(line), new):
             self.lines.append(line)
             self.talk.append(line)
         else:

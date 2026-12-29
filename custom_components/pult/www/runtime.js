@@ -19,6 +19,11 @@ const pult = (() => {
   addEventListener('error', event => fail(event.error || event.message));
   addEventListener('unhandledrejection', event => fail(event.reason));
 
+  const question = (type, more) => new Promise(resolve => {
+    waiting.set(++asked, resolve);
+    send({type, ...more, ask: asked});
+  });
+
   const api = {
     call: (slot, service, data = {}, index = 0) => send({type: 'call', slot, service, data, index}),
     more: (slot, index = 0) => send({type: 'more', slot, index}),
@@ -26,15 +31,11 @@ const pult = (() => {
     open: id => { if (navigator.userActivation?.isActive !== false) send({type: 'open', id}); },
     close: () => send({type: 'close'}),
     history: (slot, hours = 24, index = 0) => question('history', {slot, hours, index}),
+    states: (slot, hours = 24, index = 0) => question('history', {slot, hours, index, text: true}),
+    statistics: (slot, days = 30, period = 'day', index = 0) => question('statistics', {slot, days, period, index}),
+    ask: (slot, what, data = {}, index = 0) => question('ask', {slot, what, data, index}),
+    image: (slot, index = 0) => question('image', {slot, index}),
   };
-
-  const question = (type, more) => new Promise(resolve => {
-    waiting.set(++asked, resolve);
-    send({type, ...more, ask: asked});
-  });
-  api.states = (slot, hours = 24, index = 0) => question('history', {slot, hours, index, text: true});
-  api.statistics = (slot, days = 30, period = 'day', index = 0) => question('statistics', {slot, days, period, index});
-  api.ask = (slot, what, data = {}, index = 0) => question('ask', {slot, what, data, index});
 
   // The largest size at which the text of a node fits its width, from max down to min.
   api.fit = (node, max, min = 16) => {
@@ -47,8 +48,6 @@ const pult = (() => {
     if (text > room) node.style.fontSize = `${Math.max(min, Math.floor(max * room / text))}px`;
     node.style.textOverflow = '';
   };
-
-  api.image = (slot, index = 0) => question('image', {slot, index});
 
   const draw = () => {
     if (!spec || !latest) return;
@@ -77,7 +76,10 @@ const pult = (() => {
     clearTimeout(later);
     later = setTimeout(() => {
       const {scrollHeight, clientHeight} = document.getElementById('root');
-      if (clientHeight && over !== scrollHeight - clientHeight) send({type: 'over', px: over = scrollHeight - clientHeight});
+      const cut = scrollHeight - clientHeight;
+      if (!clientHeight || cut === over) return;
+      over = cut;
+      send({type: 'over', px: over});
     }, 400);
   };
 

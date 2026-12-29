@@ -61,9 +61,9 @@ def entities(hass: HomeAssistant, service: bool = False) -> list[dict[str, Any]]
         if entry and entry.hidden_by:
             continue
         # A battery is a service entity, and yet the one people want to hear about.
-        if entry and entry.entity_category and state.attributes.get("device_class") != "battery":
-            if not service:
-                continue
+        is_battery = state.attributes.get("device_class") == "battery"
+        if not service and entry and entry.entity_category and not is_battery:
+            continue
         area_id = entry.area_id if entry else None
         if entry and not area_id and entry.device_id:
             device = devices.async_get(entry.device_id)
@@ -109,9 +109,10 @@ def starting_layout(hass: HomeAssistant) -> dict[str, Any]:
         made = {"id": f"w{count}", "module": module, "w": w, "h": h, "bind": bind}
         return {**made, "options": options} if options else made
 
+    floors = sorted(fr.async_get(hass).async_list_floors(), key=lambda f: (f.level or 0, f.name))
+    levels = {f.floor_id: f.level or 0 for f in floors}
     areas = ar.async_get(hass).async_list_areas()
-    order = {f.floor_id: f.level or 0 for f in fr.async_get(hass).async_list_floors()}
-    areas = sorted(areas, key=lambda a: (order.get(a.floor_id, 99), a.name))
+    areas = sorted(areas, key=lambda a: (levels.get(a.floor_id, 99), a.name))
     lit = [a for a in areas if pick(a.id, "light")]
     # The first instrument is a room that has everything, if there is one.
     main = next((a for a in lit if pick(a.id, "climate")), lit[0] if lit else None)
@@ -140,7 +141,6 @@ def starting_layout(hass: HomeAssistant) -> dict[str, Any]:
         home.append(widget("room", 2, 2, {"light": pick(area.id, "light")}, title=area.name))
     pages = [{"id": "home", "title": "Дом" if russian else "Home", "widgets": home}]
 
-    floors = sorted(fr.async_get(hass).async_list_floors(), key=lambda f: (f.level or 0, f.name))
     for floor in floors:
         widgets = []
         for area in [a for a in areas if a.floor_id == floor.floor_id]:

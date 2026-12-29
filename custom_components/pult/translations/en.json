@@ -52,8 +52,8 @@
     },
     "error": {
       "address": "The address must start with http://",
-      "offline": "AI Agent does not answer. Check that the add-on is running and the address is right.",
-      "token": "AI Agent did not accept the key. Check that it is the api_token from the AI Agent settings.",
+      "offline": "AI Agent does not answer. Check that the add-on is running, and the address if you typed it.",
+      "token": "AI Agent did not accept the key. Restart AI Agent; if you typed the key by hand, check that it is the api_token from its settings.",
       "not_signed_in": "AI Agent is not signed in to the AI. Open AI Agent, then its terminal, and sign in.",
       "not_installed": "The chosen agent is not installed in AI Agent yet. Open AI Agent and update it there.",
       "limits": "The limit of the AI plan is used up.",
@@ -129,8 +129,8 @@
     },
     "error": {
       "address": "The address must start with http://",
-      "offline": "AI Agent does not answer. Check that the add-on is running and the address is right.",
-      "token": "AI Agent did not accept the key. Check that it is the api_token from the AI Agent settings.",
+      "offline": "AI Agent does not answer. Check that the add-on is running, and the address if you typed it.",
+      "token": "AI Agent did not accept the key. Restart AI Agent; if you typed the key by hand, check that it is the api_token from its settings.",
       "not_signed_in": "AI Agent is not signed in to the AI. Open AI Agent, then its terminal, and sign in.",
       "not_installed": "The chosen agent is not installed in AI Agent yet. Open AI Agent and update it there.",
       "limits": "The limit of the AI plan is used up.",

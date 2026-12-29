@@ -102,6 +102,8 @@ async def show(request):
             request.transport.close()
         if "signed out" in text:
             return web.json_response({"status": "failed", "error": "Not logged in · Please run /login"})
+        if "bare" in text:
+            return web.json_response({"status": "failed", "error": "Claude Code is not installed yet; see its update in the console"})
         if time.monotonic() >= job["until"]:
             job["status"] = "done"
             work(job)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -21,6 +22,13 @@ MAX_LOST = 6
 LOST_PAUSE = 5
 # What the add-on itself tells apart. The rest is its own text.
 CODES = ("limits", "not_signed_in", "not_installed")
+# A failed job has no code, only the words of the program that ran it.
+WHY = (
+    ("not_signed_in", r"/login"),
+    ("not_installed", r"is not installed yet"),
+    ("restarted", r"add-on restarted"),
+    ("limits", r"hit your .*limit|limit reached|usage limit"),
+)
 
 SYSTEM = (
     "You change a smart-home dashboard called Pult by editing its files. Existing files are in "
@@ -163,9 +171,8 @@ class Agent:
                 raise AgentError("timeout", "The AI did not finish in half an hour")
             if state["status"] == "failed":
                 why = str(state.get("error") or "no reason given")
-                # A failed job has no code, only the words of the program that ran it.
-                code = "not_signed_in" if "/login" in why else "restarted" if "add-on restarted" in why else "failed"
-                raise AgentError(code, why)
+                known = (code for code, words in WHY if re.search(words, why, re.IGNORECASE))
+                raise AgentError(next(known, "failed"), why)
             written: dict[str, str] = {}
             for name, before in files.items():
                 if name in ("layout.json", "theme.json", "style.md") or name.startswith("modules/"):

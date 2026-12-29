@@ -428,7 +428,9 @@ async def ws_decide(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -
     def decide() -> None:
         if msg["what"] == "undo":
             pult.files.undo()
-        elif msg["what"] == "keep" and (proposal := pult.files.load_proposal()):
+        elif msg["what"] == "keep" and pult.files.proposal.exists():
+            if not (proposal := pult.files.load_proposal()):
+                raise OSError("the proposal cannot be read")
             proposal.pop("note")
             pult.files.save(proposal)
         pult.files.drop_proposal()

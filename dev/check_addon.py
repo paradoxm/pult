@@ -57,6 +57,8 @@ async def main() -> None:
             words = json.loads(Path(f"/config/custom_components/pult/translations/{language}.json").read_text("utf-8"))
             for part in ("config", "options"):
                 assert {"address", "offline", "token", "failed", *agent.CODES} == set(words[part]["error"])
+        with patch.object(config_flow.Agent, "health", AsyncMock(return_value={"version": None, "logged_in": True})):
+            assert (await flow().async_step_user())["errors"] == {"base": "not_installed"}
         client.addons.addon_info.return_value.options = {}
         assert (await flow().async_step_user())["step_id"] == "addon_no_token"
 

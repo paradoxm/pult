@@ -82,6 +82,8 @@ async def _problem(hass: HomeAssistant, data: dict[str, Any]) -> str | None:
     except AgentError as err:
         _LOGGER.warning("AI Agent cannot be used: %s", err)
         return err.code
+    if "version" in health and not health["version"]:
+        return "not_installed"
     return None if health.get("logged_in", True) else "not_signed_in"
 
 

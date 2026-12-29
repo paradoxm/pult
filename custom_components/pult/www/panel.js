@@ -1,5 +1,5 @@
 const VERSION = new URL(import.meta.url).search;
-const RUNTIME = fetch(new URL('runtime.js' + VERSION, import.meta.url)).then(r => r.text());
+const RUNTIME = fetch(new URL('runtime.js' + VERSION, import.meta.url)).then(r => (r.ok ? r.text() : Promise.reject(r.status)));
 
 // The frames have no network, so the font goes in as data; the panel itself needs it in the document.
 const FONT = Promise.all(['normal', 'italic'].map(async style => {
@@ -23,7 +23,7 @@ const WORDS = {
     errors: {
       absent: 'AI Agent is not connected. Install the add-on, or enter its address in the settings of the Pult integration',
       offline: 'AI Agent does not answer. Check that the add-on is running, then ask again',
-      token: 'AI Agent did not accept the key. Check the key in the settings of the Pult integration',
+      token: 'AI Agent did not accept the key. Restart AI Agent; if you typed the key by hand, check it in the settings of the Pult integration',
       limits: (text, time) => `The limit of the AI plan is used up. Try again ${time ? `after ${time}` : 'later'}`,
       not_signed_in: 'AI Agent is not signed in to the AI. Open AI Agent, then its terminal, and sign in',
       not_installed: 'The chosen agent is not installed in AI Agent yet. Open AI Agent and update it there',
@@ -34,7 +34,7 @@ const WORDS = {
       internal: 'It did not work. The details are in the Home Assistant log',
       unsaved: 'Could not save. Check that Home Assistant has free disk space; the details are in its log',
       unreadable: 'The files in config/pult may be damaged: restore this folder from a backup',
-      invalid: 'Such a dashboard cannot be saved',
+      invalid: text => `Such a dashboard cannot be saved: ${text}`,
       busy: 'The AI is changing the dashboard. Go on when it is done',
       decide: 'First decide whether to keep the proposed change',
       stale: 'The dashboard was changed on another screen. Here is the new one, try again',
@@ -55,7 +55,7 @@ const WORDS = {
     errors: {
       absent: 'AI Agent не подключён. Установите аддон или укажите его адрес в настройках интеграции «Пульт»',
       offline: 'AI Agent не отвечает. Проверьте, что аддон запущен, и повторите просьбу',
-      token: 'AI Agent не принял ключ. Проверьте ключ в настройках интеграции «Пульт»',
+      token: 'AI Agent не принял ключ. Перезапустите AI Agent; если вводили ключ вручную, проверьте его в настройках интеграции «Пульт»',
       limits: (text, time) => `Лимит подписки на ИИ исчерпан. Попробуйте ${time ? `после ${time}` : 'позже'}`,
       not_signed_in: 'В AI Agent не выполнен вход в ИИ. Откройте AI Agent, затем терминал, и войдите',
       not_installed: 'Выбранный агент ещё не установлен в AI Agent. Откройте AI Agent и обновите агента там',
@@ -66,7 +66,7 @@ const WORDS = {
       internal: 'Не получилось. Подробности в журнале Home Assistant',
       unsaved: 'Не удалось сохранить. Проверьте, есть ли место на диске Home Assistant; подробности в его журнале',
       unreadable: 'Возможно, повреждены файлы в папке config/pult: восстановите её из резервной копии',
-      invalid: 'Такой дашборд нельзя сохранить',
+      invalid: text => `Такой дашборд нельзя сохранить: ${text}`,
       busy: 'ИИ сейчас меняет дашборд. Продолжите, когда он закончит',
       decide: 'Сначала решите, оставить ли предложенное изменение',
       stale: 'Дашборд изменили на другом экране. Теперь показан свежий, повторите правку',
@@ -501,7 +501,7 @@ class PultPanel extends HTMLElement {
 
   async load() {
     // While edits are on their way the answer would be older than the screen.
-    if (this.saves) return;
+    if (this.saves || this.runtime === undefined) return;
     const turn = this.turn = (this.turn || 0) + 1;
     try {
       const data = await this.hass.callWS({type: 'pult/get'});

@@ -147,7 +147,7 @@ async def main():
         data = await settled()
         ok("a stop drops what waits and keeps its words", not data["busy"] and not data["queued"] and [line["text"] for line in data["talk"][-2:]] == ["and this", "stop"], data["talk"][-3:])
 
-        for wish, code in (("over the limit", "limits"), ("signed out", "not_signed_in"), ("hopeless", "refused")):
+        for wish, code in (("over the limit", "limits"), ("signed out", "not_signed_in"), ("bare", "not_installed"), ("hopeless", "refused")):
             await screen("pult/ask", text=wish)
             line = (await settled())["talk"][-1]
             ok(f"what went wrong has a code: {code}", line["who"] == "error" and line.get("code") == code, line)

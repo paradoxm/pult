@@ -1,4 +1,5 @@
 {
+  "title": "Pult",
   "config": {
     "step": {
       "user": {
@@ -28,7 +29,7 @@
       },
       "addon_problem": {
         "title": "Pult",
-        "description": "⚠️ **AI Agent is found but does not answer:** {reason}\n\nCheck that the add-on is running and signed in. You can save now: Pult connects by itself once it works.",
+        "description": "⚠️ **AI Agent is found, but cannot be used yet.** The reason is below. You can save now: Pult connects by itself once it works.",
         "data": {
           "agent": "Agent",
           "model": "Model"
@@ -39,7 +40,7 @@
       },
       "addon_no_token": {
         "title": "Pult",
-        "description": "⚠️ **AI Agent is found, but has no token.** Open the AI Agent add-on, Configuration, invent an api_token of at least 16 letters and digits, save and restart the add-on. You can save now: Pult connects by itself afterwards.",
+        "description": "⚠️ **AI Agent is found, but has no key.** Update it to 1.7.0 or newer and restart it: it makes the key by itself. You can save now: Pult connects by itself afterwards.",
         "data": {
           "agent": "Agent",
           "model": "Model"
@@ -50,7 +51,13 @@
       }
     },
     "error": {
-      "agent": "Could not connect: {reason}"
+      "address": "The address must start with http://",
+      "offline": "AI Agent does not answer. Check that the add-on is running, and the address if you typed it.",
+      "token": "AI Agent did not accept the key. Restart AI Agent; if you typed the key by hand, check that it is the api_token from its settings.",
+      "not_signed_in": "AI Agent is not signed in to the AI. Open AI Agent, then its terminal, and sign in.",
+      "not_installed": "The chosen agent is not installed in AI Agent yet. Open AI Agent and update it there.",
+      "limits": "The limit of the AI plan is used up.",
+      "failed": "This is not the answer Pult expects from AI Agent. Check the address and update AI Agent."
     },
     "abort": {
       "single_instance_allowed": "Pult"
@@ -85,7 +92,7 @@
       },
       "addon_problem": {
         "title": "Pult",
-        "description": "⚠️ **AI Agent is found but does not answer:** {reason}\n\nCheck that the add-on is running and signed in. You can save now: Pult connects by itself once it works.",
+        "description": "⚠️ **AI Agent is found, but cannot be used yet.** The reason is below. You can save now: Pult connects by itself once it works.",
         "data": {
           "agent": "Agent",
           "model": "Model"
@@ -96,7 +103,7 @@
       },
       "addon_no_token": {
         "title": "Pult",
-        "description": "⚠️ **AI Agent is found, but has no token.** Open the AI Agent add-on, Configuration, invent an api_token of at least 16 letters and digits, save and restart the add-on. You can save now: Pult connects by itself afterwards.",
+        "description": "⚠️ **AI Agent is found, but has no key.** Update it to 1.7.0 or newer and restart it: it makes the key by itself. You can save now: Pult connects by itself afterwards.",
         "data": {
           "agent": "Agent",
           "model": "Model"
@@ -121,7 +128,13 @@
       }
     },
     "error": {
-      "agent": "Could not connect: {reason}"
+      "address": "The address must start with http://",
+      "offline": "AI Agent does not answer. Check that the add-on is running, and the address if you typed it.",
+      "token": "AI Agent did not accept the key. Restart AI Agent; if you typed the key by hand, check that it is the api_token from its settings.",
+      "not_signed_in": "AI Agent is not signed in to the AI. Open AI Agent, then its terminal, and sign in.",
+      "not_installed": "The chosen agent is not installed in AI Agent yet. Open AI Agent and update it there.",
+      "limits": "The limit of the AI plan is used up.",
+      "failed": "This is not the answer Pult expects from AI Agent. Check the address and update AI Agent."
     }
   }
 }

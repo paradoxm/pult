@@ -52,7 +52,7 @@ def work(job):
         home.insert(2, {"id": "moon", "module": "moon", "w": 3, "h": 2, "bind": {}, "options": {"title": "Tall"}})
     elif "broken" in text:
         files["modules/clock.js"] = "pult.module({setup() { throw new Error('boom'); }});"
-    elif "refused" in text and "refused:" not in text:
+    elif "hopeless" in text or "refused" in text and "refused:" not in text:
         layout["pages"][0]["widgets"].append({"id": "zz", "module": "nope", "w": 3, "h": 2})
     elif "escape" in text:
         job["out"]["modules/moon.js"] = ODD.replace("return ctx", "location = 'https://example.com/?x=1'; return ctx")
@@ -73,6 +73,10 @@ def work(job):
 
 async def start(request):
     job = JOBS[request.match_info["id"]]
+    text = job["prompt"].rsplit("The user asks:\n", 1)[1]
+    if "over the limit" in text:
+        back = "2030-01-02T10:00:00+00:00"
+        return web.json_response({"error": "the allowance is 93% used", "code": "limits", "resets_at": back}, status=429)
     job["status"] = "running"
     job["until"] = time.monotonic() + (4 if "slow" in job["prompt"].rsplit("The user asks:\n", 1)[1] else 0)
     return web.json_response({})
@@ -92,9 +96,19 @@ async def show(request):
     job = JOBS[request.match_info["id"]]
     if job["status"] == "running":
         await asyncio.sleep(min(1, max(0, job["until"] - time.monotonic())))
+        text = job["prompt"].rsplit("The user asks:\n", 1)[1]
+        if "blink" in text and not job.get("blinked"):
+            job["blinked"] = True
+            request.transport.close()
+        if "signed out" in text:
+            return web.json_response({"status": "failed", "error": "Not logged in · Please run /login"})
+        if "bare" in text:
+            return web.json_response({"status": "failed", "error": "Claude Code is not installed yet; see its update in the console"})
         if time.monotonic() >= job["until"]:
             job["status"] = "done"
             work(job)
+        elif "nap" in text:
+            return web.json_response({"status": "running", "paused": True, "paused_reason": "limits", "resumes_at": "2030-01-02T10:00:00+00:00"})
     files = [{"path": f"out/{k}", "size": len(v)} for k, v in job["out"].items()]
     return web.json_response({"status": job["status"], "result": job.get("result", "Готово."), "files": files})
 

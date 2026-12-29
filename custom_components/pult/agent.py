@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
+import re
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -15,6 +17,18 @@ TOOLS = ["Read", "Write", "Edit", "Glob", "Grep"]
 WAIT = 25
 # Half an hour: longer than any widget takes, shorter than a person's patience.
 MAX_POLLS = 72
+# The add-on may restart or the network blink; the work goes on without us.
+MAX_LOST = 6
+LOST_PAUSE = 5
+# What the add-on itself tells apart. The rest is its own text.
+CODES = ("limits", "not_signed_in", "not_installed")
+# A failed job has no code, only the words of the program that ran it.
+WHY = (
+    ("not_signed_in", r"/login"),
+    ("not_installed", r"is not installed yet"),
+    ("restarted", r"add-on restarted"),
+    ("limits", r"hit your .*limit|limit reached|usage limit"),
+)
 
 SYSTEM = (
     "You change a smart-home dashboard called Pult by editing its files. Existing files are in "
@@ -39,7 +53,12 @@ SYSTEM = (
 
 
 class AgentError(Exception):
-    """Something to tell the user."""
+    """What went wrong: a code the panel has words for, and the detail for the AI and the log."""
+
+    def __init__(self, code: str, text: str, at: str | None = None) -> None:
+        super().__init__(text)
+        self.code = code
+        self.at = at
 
 
 class Agent:
@@ -63,11 +82,20 @@ class Agent:
                     return await response.read()
                 body = await response.json(content_type=None)
                 if response.status >= 400:
-                    error = body.get("error") if isinstance(body, dict) else None
-                    raise AgentError(error or f"AI Agent answered {response.status}")
+                    said = body if isinstance(body, dict) else {}
+                    code = "token" if response.status == 401 else said.get("code")
+                    raise AgentError(
+                        code if code in ("token", *CODES) else "failed",
+                        str(said.get("error") or f"AI Agent answered {response.status}"),
+                        said.get("resets_at"),
+                    )
+                if not isinstance(body, dict):
+                    raise ValueError("not an object")
                 return body
-        except (aiohttp.ClientError, TimeoutError, ValueError) as err:
-            raise AgentError(f"AI Agent is not reachable: {err or type(err).__name__}") from err
+        except (aiohttp.ClientError, TimeoutError) as err:
+            raise AgentError("offline", f"AI Agent is not reachable: {err or type(err).__name__}") from err
+        except ValueError as err:
+            raise AgentError("failed", f"this is not an answer of AI Agent: {err}") from err
 
     async def health(self) -> dict[str, Any]:
         return await self._call("GET", f"/health?agent={self._agent}")
@@ -94,7 +122,7 @@ class Agent:
 
     async def change(
         self, prompt: str, guide: str, files: dict[str, str], pictures: dict[str, bytes],
-        progress: Callable[[str], None],
+        progress: Callable[[str, dict[str, Any] | None], None],
     ) -> tuple[str, dict[str, str]]:
         """Run one request. Returns what the AI says and the files it changed or added."""
         job: dict[str, Any] = {
@@ -118,16 +146,33 @@ class Agent:
                 await self._call("PUT", f"/jobs/{job_id}/files/{quote(name)}", data=data)
             await self._call("POST", f"/jobs/{job_id}/start")
             self._job = job_id
-            for _ in range(MAX_POLLS):
-                state = await self._call("GET", f"/jobs/{job_id}?wait={WAIT}")
+            polls = lost = 0
+            while polls < MAX_POLLS:
+                try:
+                    state = await self._call("GET", f"/jobs/{job_id}?wait={WAIT}")
+                except AgentError as err:
+                    lost += 1
+                    if err.code != "offline" or lost > MAX_LOST:
+                        raise
+                    await asyncio.sleep(LOST_PAUSE)
+                    continue
+                lost = 0
                 if state["status"] in ("done", "failed"):
                     done = True
                     break
-                progress(str(state.get("partial") or "")[-300:])
+                # Held back until the plan has room again: that is not the time of the work.
+                held = state.get("paused") and state.get("paused_reason") == "limits"
+                polls += not held
+                progress(
+                    str(state.get("partial") or "")[-300:],
+                    {"at": state.get("resumes_at")} if held else None,
+                )
             else:
-                raise AgentError("The AI did not finish in half an hour")
+                raise AgentError("timeout", "The AI did not finish in half an hour")
             if state["status"] == "failed":
-                raise AgentError(str(state.get("error") or "The AI could not finish"))
+                why = str(state.get("error") or "no reason given")
+                known = (code for code, words in WHY if re.search(words, why, re.IGNORECASE))
+                raise AgentError(next(known, "failed"), why)
             written: dict[str, str] = {}
             for name, before in files.items():
                 if name in ("layout.json", "theme.json", "style.md") or name.startswith("modules/"):

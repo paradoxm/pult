@@ -57,7 +57,7 @@ Home Assistant and lives in **Settings → Marketplace**, no longer in the sideb
    Or by hand: **Settings → Marketplace → Add from link**, paste `https://github.com/paradoxm/pult`.
 2. Adding it only puts it on the list. Open the page of Pult there and press **Install**.
 3. **Settings → Devices & services → Add integration → Pult**, and confirm.
-4. Open **Pult** in the sidebar on the left. Reload the page if it is not there yet. Press the round
+4. Open **Pult** (**Пульт** when Home Assistant itself is in Russian) in the sidebar on the left. Reload the page if it is not there yet. Press the round
    AI button in the corner and say what to change.
 
 ### Update
@@ -72,14 +72,13 @@ Assistant afterwards.
 Pult talks to [AI Agent](https://github.com/paradoxm/ha-addon-ai-agent), a Home Assistant add-on that
 runs Claude Code or Google Antigravity on your own subscription.
 
-1. Install [AI Agent](https://github.com/paradoxm/ha-addon-ai-agent#install), 1.6.1 or newer, and sign in to one of the two. It is not
+1. Install [AI Agent](https://github.com/paradoxm/ha-addon-ai-agent#install), 1.7.0 or newer, and sign in to one of the two. It is not
    in the Marketplace: its page says which address to add to the add-on store.
-2. In its **Configuration** set `api_token`: invent any 16 or more letters and digits. Save and
-   restart the add-on.
+2. Start it. It makes its own key, `api_token`, at the first start.
 
 That is all. The settings of the Pult integration say whether AI Agent is found and connected. Pult
-asks the Supervisor for the add-on's address and this token by itself, and there is no port to open. Only if AI Agent runs on another machine, enter its address, such as
-`http://192.168.1.10:7682`, and the same token in the settings of the Pult integration.
+asks the Supervisor for the add-on's address and this key by itself, and there is no port to open. Only if AI Agent runs on another machine, enter its address, such as
+`http://192.168.1.10:7682`, and the same key in the settings of the Pult integration.
 
 The model is `opus` by default, which always means the newest Claude Opus. Only administrators can
 change the dashboard.

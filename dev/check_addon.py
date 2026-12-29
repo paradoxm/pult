@@ -1,14 +1,16 @@
 """The road with the add-on, which the throwaway home cannot have. Run it with dev/check_addon.sh."""
 
 import asyncio
+import json
 import sys
+from pathlib import Path
 from types import SimpleNamespace as Fake
 from unittest.mock import AsyncMock, patch
 
 sys.path.insert(0, "/config")
 from aiohasupervisor import SupervisorError  # noqa: E402
 
-from custom_components.pult import Pult, addon, config_flow  # noqa: E402
+from custom_components.pult import Pult, addon, agent, config_flow  # noqa: E402
 
 
 async def main() -> None:
@@ -44,13 +46,19 @@ async def main() -> None:
             entry.options = {"url": "http://far:7682"}
             assert (await settings.async_step_init())["step_id"] == "typed"
         health.stop()
-        down = AsyncMock(side_effect=config_flow.AgentError("not signed in"))
+        down = AsyncMock(side_effect=config_flow.AgentError("offline", "no route"))
         with patch.object(config_flow.Agent, "health", down):
             form = await flow().async_step_user()
             assert form["step_id"] == "addon_problem"
-            assert form["description_placeholders"]["reason"] == "not signed in"
+            assert form["errors"] == {"base": "offline"}
         with patch.object(config_flow.Agent, "health", AsyncMock(return_value={"logged_in": False})):
             assert (await flow().async_step_user())["step_id"] == "addon_problem"
+        for language in ("en", "ru"):
+            words = json.loads(Path(f"/config/custom_components/pult/translations/{language}.json").read_text("utf-8"))
+            for part in ("config", "options"):
+                assert {"address", "offline", "token", "failed", *agent.CODES} == set(words[part]["error"])
+        with patch.object(config_flow.Agent, "health", AsyncMock(return_value={"version": None, "logged_in": True})):
+            assert (await flow().async_step_user())["errors"] == {"base": "not_installed"}
         client.addons.addon_info.return_value.options = {}
         assert (await flow().async_step_user())["step_id"] == "addon_no_token"
 
@@ -60,7 +68,7 @@ async def main() -> None:
         assert await addon.find(hass) is None
     hass.config.components = set()
     assert await addon.find(hass) is None
-    assert await config_flow._problem(hass, {"url": "me@example.com"})
+    assert await config_flow._problem(hass, {"url": "me@example.com"}) == "address"
     print("ok")
 
 

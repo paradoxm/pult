@@ -207,4 +207,15 @@ export default async (page, panel) => {
   await press('Готово');
   await press('Отменить');
   ok('and can be undone at once', ids((await get()).current) === before);
+  // There and back, undone in the middle of an edit: the next touch still has something to go back to.
+  const layout = async () => JSON.stringify((await get()).current.layout), kept = await layout();
+  const touch = async label => { await panel.evaluate((node, label) => node.shadowRoot.querySelector(`[data-id=w3] .cover [aria-label="${label}"]`).click(), label); await page.waitForTimeout(700); };
+  await press('Правка');
+  await panel.locator('[data-id=w3] .pick').click();
+  await touch('Выше');
+  await touch('Ниже');
+  await press('Отменить');
+  await touch('Выше');
+  await press('Отменить');
+  ok('an undo within an edit loses no version', await layout() === kept);
 };

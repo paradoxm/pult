@@ -48,8 +48,8 @@ export default async (page, panel) => {
     add('binary_sensor.co', 'on', {device_class: 'carbon_monoxide'}); add('binary_sensor.cell', 'on', {device_class: 'battery'}); add('sensor.cell', '80', {device_class: 'battery'});
     const alerts = make({watch: ['sensor.cell', 'binary_sensor.cell', 'binary_sensor.co']}, data.builtin.alerts.replace('const room =', "parent.postMessage({type: 'said', text: found.map(item => item.id).join()}, '*'); const room ="));
     // A screen whose clock is 40 seconds ahead of the server.
-    const bell = {hass: {states: {}}, held: new Map()}, now = Date.now();
-    const rings = [now - 3600e3, now - 40e3, null, now - 40e3].map(at => {
+    const bell = {hass: {states: {}}, held: new Map(), skew: 40e3}, now = Date.now();
+    const rings = [now - 3600e3, now - 41e3, null, now - 1800e3].map(at => {
       bell.hass.states['event.bell'] = {state: at ? new Date(at).toISOString() : 'unavailable'};
       return panel.holds.call(bell, 'k', {entity: 'event.bell'});
     });
@@ -94,7 +94,7 @@ export default async (page, panel) => {
   ok('up and down on a plain lamp are on and off', seen.calls.filter(call => call[1] === 'light.plain').map(call => call[0]).join() === 'turn_on,turn_off', seen);
   ok('a lock asks for its code unless Home Assistant has one', seen.codes.join() === 'asked,lock.a 1234,lock.known undefined', seen.codes);
   ok('carbon monoxide comes first, and a low battery with no number is seen', seen.alerts === 'binary_sensor.co,binary_sensor.cell', seen.alerts);
-  ok('a ring is seen by a screen whose clock is ahead', seen.rings.join() === 'false,true,true,true', seen.rings);
+  ok('a ring is seen by a screen whose clock is ahead, and an old one is not', seen.rings.join() === 'false,true,false,false', seen.rings);
   ok('a module cannot make a call', seen.direct.join() === 'ReferenceError', seen.direct);
   ok('nor from a frame of its own', seen.nested.every(said => said === 'stopped'), seen.nested);
   ok('nothing left the browser', packets === 0, packets);

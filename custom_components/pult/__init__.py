@@ -59,6 +59,7 @@ class Pult:
         self.queue: list[tuple[dict[str, Any], str | None, dict[str, Any]]] = []
         self.agent: Agent | None = None
         self.found: tuple[str, str] | None = None
+        self.search: asyncio.Task[Any] | None = None
 
     def tell(self, event: dict[str, Any]) -> None:
         for listener in list(self.hass.data[DOMAIN]):
@@ -69,7 +70,11 @@ class Pult:
         options = self.entry.options
         if options.get(CONF_URL):
             return options[CONF_URL], options.get(CONF_TOKEN, "")
-        return await addon.find(self.hass)
+        try:
+            self.found = await addon.find(self.hass)
+        except LookupError:
+            pass
+        return self.found
 
     async def snapshot(self) -> dict[str, Any]:
         def read() -> dict[str, Any]:
@@ -82,13 +87,13 @@ class Pult:
                 "versions": len(self.files.versions()),
             }
 
-        try:
-            # A busy Supervisor must not keep the dashboard waiting for what was known a minute ago.
-            async with asyncio.timeout(2 if self.found else None):
-                self.found = await self.connection()
-        except TimeoutError:
-            pass
-        found = self.found
+        if not self.search or self.search.done():
+            self.search = self.hass.async_create_background_task(self.connection(), "pult connection")
+        # A busy Supervisor must not keep the dashboard waiting: what was known will do, or a late answer.
+        done, _ = await asyncio.wait({self.search}, timeout=2)
+        found = self.search.result() if done else self.found
+        if not done and not found:
+            self.search.add_done_callback(lambda _: self.found and self.tell({"type": "changed"}))
         async with self.lock:
             files = await self.hass.async_add_executor_job(read)
         return {
@@ -96,6 +101,7 @@ class Pult:
             "ai": bool(found and found[1]),
             "token_missing": bool(found and not found[1]),
             "busy": self.task is not None,
+            "now": time.time() * 1000,
             "said": self.said,
             "paused": self.paused,
             "talk": list(self.talk),

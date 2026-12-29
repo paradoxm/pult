@@ -465,10 +465,17 @@ class Workspace:
         _write(self.current, dashboard)
 
     def undo(self) -> bool:
-        versions = self.versions()
-        if not versions:
-            return False
-        last = self.history / str(versions[-1])
-        _write(self.current, _read(last))
-        shutil.rmtree(last, ignore_errors=True)
-        return True
+        passed = []
+        for version in reversed(self.versions()):
+            last = self.history / str(version)
+            passed.append(last)
+            try:
+                dashboard = _read(last)
+            except (FileNotFoundError, ValueError) as err:
+                _LOGGER.warning("The damaged version %s is passed over: %s", version, err)
+                continue
+            _write(self.current, dashboard)
+            for folder in passed:
+                shutil.rmtree(folder, ignore_errors=True)
+            return True
+        return False

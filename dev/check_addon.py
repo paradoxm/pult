@@ -65,21 +65,34 @@ async def main() -> None:
         assert (await flow().async_step_user())["step_id"] == "addon_no_token"
 
         slow = Pult(hass, Fake(options={}))
-        slow.found = ("http://known:7682", "k")
+        hass.async_create_background_task = lambda work, name: asyncio.create_task(work)
+        hass.data["pult"] = {(told := []).append}
         slow.files = Fake(load=dict, builtin=dict, load_proposal=dict, versions=list)
         hass.async_add_executor_job = AsyncMock(return_value={})
 
         async def busy():
-            await asyncio.sleep(30)
+            await asyncio.sleep(3)
+            return [Fake(slug="1234abcd_ai_agent")]
 
         client.addons.list.side_effect = busy
-        assert (await asyncio.wait_for(slow.snapshot(), 5))["ai"]
+        client.addons.addon_info.return_value.options = {"api_token": "k"}
+        assert not (await slow.snapshot())["ai"] and not told
+        await asyncio.sleep(1.5)
+        assert told == [{"type": "changed"}]
+        assert (await asyncio.wait_for(slow.snapshot(), 2.5))["ai"]
+        client.addons.list.side_effect = SupervisorError("restarts")
+        await slow.search
+        assert (await slow.snapshot())["ai"]
         client.addons.list.side_effect = None
 
         typed = Pult(hass, Fake(options={"url": "http://far:7682", "token": "t"}))
         assert await typed.connection() == ("http://far:7682", "t")
         client.addons.list.side_effect = SupervisorError("down")
-        assert await addon.find(hass) is None
+        try:
+            await addon.find(hass)
+            raise AssertionError
+        except LookupError:
+            assert (await flow().async_step_user())["step_id"] == "user"
     hass.config.components = set()
     assert await addon.find(hass) is None
     assert await config_flow._problem(hass, {"url": "me@example.com"}) == "address"

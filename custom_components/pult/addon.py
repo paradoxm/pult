@@ -15,7 +15,10 @@ SLUG = re.compile(r"([0-9a-f]{8}|local)_ai_agent")
 
 
 async def find(hass: HomeAssistant) -> tuple[str, str] | None:
-    """Its address and API token, or None without the add-on. The token is empty until it is set."""
+    """Its address and API token, or None without the add-on. The token is empty until it is set.
+
+    LookupError when the Supervisor cannot say.
+    """
     if not is_hassio(hass):
         return None
     from aiohasupervisor import SupervisorError
@@ -29,5 +32,5 @@ async def find(hass: HomeAssistant) -> tuple[str, str] | None:
         info = await addons.addon_info(slug)
     except SupervisorError as err:
         _LOGGER.warning("Could not ask the Supervisor about AI Agent: %s", err)
-        return None
+        raise LookupError from err
     return f"http://{info.hostname}:{PORT}", str(info.options.get("api_token") or "")

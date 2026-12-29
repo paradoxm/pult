@@ -519,6 +519,7 @@ class PultPanel extends HTMLElement {
       const data = await this.hass.callWS({type: 'pult/get'});
       if (this.saves || turn !== this.turn) return;
       this.data = data;
+      this.skew = Date.now() - data.now;
     } catch (error) {
       if (this.saves || turn !== this.turn) return;
       // What is on the screen stays: the connection tells when it is back.
@@ -630,11 +631,8 @@ class PultPanel extends HTMLElement {
     const {states} = this.hass, was = this.held.get(key) || {on: false};
     const event = show.entity.startsWith('event.');
     const stay = (show.stay ?? (event ? 30 : 0)) * 1000;
-    // The state of an event is the moment it last happened, by the clock of the server. The clock of this
-    // screen may be wrong, so what happens while somebody looks counts from now.
-    const state = states[show.entity]?.state, stamp = state === 'unknown' ? 0 : Date.parse(state) || was.stamp;
-    const at = stamp > was.stamp ? Date.now() : was.at ?? stamp;
-    let on = event ? Date.now() - at < stay : met(show, states);
+    // The state of an event is the moment it last happened, by the clock of the server.
+    let on = event ? Date.now() - this.skew - Date.parse(states[show.entity]?.state) < stay : met(show, states);
     if (on === null) {
       if (!was.ended) return was.on;
       on = false;
@@ -644,7 +642,7 @@ class PultPanel extends HTMLElement {
       ended = was.ended ?? Date.now();
       on = Date.now() - ended < stay;
     }
-    this.held.set(key, {on, ended, stamp, at});
+    this.held.set(key, {on, ended});
     return on;
   }
 
@@ -939,7 +937,10 @@ class PultPanel extends HTMLElement {
       screen: {width: this.stage.clientWidth, height: this.stage.clientHeight, window: this.window}});
   }
 
-  decide(what) { return this.send({type: 'pult/decide', what}); }
+  decide(what) {
+    this.mine = null;
+    return this.send({type: 'pult/decide', what});
+  }
 
   async save() {
     this.drawGrid();

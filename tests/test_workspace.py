@@ -100,6 +100,16 @@ def test_a_full_disk_leaves_undo_working(files, monkeypatch):
     assert files.load() == first
 
 
+def test_undo_passes_over_a_damaged_version(files):
+    first = files.load()
+    files.save({**first, "layout": layout(w=5)})
+    files.save({**first, "layout": layout(w=6)})
+    (files.history / "2" / "layout.json").write_text("{")
+    assert files.undo()
+    assert files.load() == first
+    assert files.versions() == []
+
+
 def test_one_edit_is_one_version(files):
     first = files.load()
     files.save({**first, "layout": layout(w=5)})

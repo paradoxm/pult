@@ -166,6 +166,13 @@ async def main():
         await screen("pult/get")
         ok("and of changes after them", "changed" in screen.events, screen.events)
 
+        [entry] = await screen("config_entries/get", domain="pult")
+        await screen("config_entries/disable", entry_id=entry["entry_id"], disabled_by="user")
+        off = [await screen(f"pult/{kind}", **more) for kind, more in (
+            ("get", {}), ("ask", {"text": "hello"}), ("stop", {}), ("decide", {"what": "keep"}), ("save", {"layout": {}}))]
+        ok("while Pult is off every command says so", all(a.get("message") == "Pult is not set up" for a in off), off)
+        await screen("config_entries/disable", entry_id=entry["entry_id"], disabled_by=None)
+
         await screen("pult/ask", text="hello")
         data = await settled()
         ok("a request with no AI does not block the rest", not data["ai"] and not data["busy"] and data["talk"][-1]["who"] == "error", data["talk"][-1:])

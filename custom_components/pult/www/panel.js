@@ -29,12 +29,12 @@ const WORDS = {
     decide: 'Оставить?', tight: (name, over) => `«${name}» не помещается: снизу срезано ${over} px`, queued: 'Возьмётся следующим', unsent: 'Не отправлено: нет связи с Home Assistant', stale: 'Дашборд изменили на другом экране. Теперь показан свежий, повторите правку'},
 };
 
-const CLIP = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.500l-8.300 8.300a5 5 0 0 1-7.100-7.100l8.800-8.800a3.400 3.400 0 0 1 4.800 4.800l-8.700 8.700a1.700 1.700 0 0 1-2.400-2.400l7.900-7.900"/></svg>';
 // The most Claude looks at without shrinking it, and what fits three times in one message of Home Assistant.
 const SHOT = {side: 1568, chars: 1.15e6, count: 3};
 const icon = path => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`;
+const CLIP = icon('M20 11.500l-8.300 8.300a5 5 0 0 1-7.100-7.100l8.800-8.800a3.400 3.400 0 0 1 4.800 4.800l-8.700 8.700a1.700 1.700 0 0 1-2.400-2.400l7.900-7.900');
 const UNDO = icon('M9 5L4 10l5 5M4 10h10a5 5 0 0 1 0 10h-3'), EDIT = icon('M4 20l1-4L16 5l3 3L8 19zM14 7l3 3'), DONE = icon('M5 12l5 5L19 7');
-const SPARK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 3c.7 5 2.500 7.300 8 8-5.500.7-7.300 3-8 8-.7-5-2.500-7.300-8-8 5.500-.7 7.300-3 8-8zM19 15c.3 2 1 2.700 3 3-2 .3-2.700 1-3 3-.3-2-1-2.700-3-3 2-.3 2.700-1 3-3z"/></svg>';
+const SPARK = icon('M11 3c.7 5 2.500 7.300 8 8-5.500.7-7.300 3-8 8-.7-5-2.500-7.300-8-8 5.500-.7 7.300-3 8-8zM19 15c.3 2 1 2.700 3 3-2 .3-2.700 1-3 3-.3-2-1-2.700-3-3 2-.3 2.700-1 3-3z');
 
 // A door must not open because a widget has a bug: these ask the person each time.
 const CONFIRM = new Set(['lock', 'alarm_control_panel', 'cover', 'valve', 'lawn_mower', 'siren']);
@@ -44,6 +44,7 @@ const SHADES = new Set(['awning', 'blind', 'curtain', 'shade', 'shutter']);
 // They only read. Anything else goes through a call, with its questions and limits.
 const ANSWERS = new Set(['weather.get_forecasts', 'calendar.get_events', 'todo.get_items']);
 const numeric = text => (String(text).trim() ? Number(text) : NaN);
+const untargeted = ({entity_id, device_id, area_id, floor_id, label_id, ...data}) => data;
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 const el = (tag, props = {}, ...children) => {
@@ -152,7 +153,7 @@ class Behind {
       return;
     }
     if (!this.view) {
-      this.view = Object.assign(document.createElement('ha-camera-stream'), {muted: true, controls: false, fitMode: spec.fit || 'cover'});
+      this.view = el('ha-camera-stream', {muted: true, controls: false, fitMode: spec.fit || 'cover'});
       this.view.hass = hass;
       this.view.stateObj = state;
       this.node.replaceChildren(this.view);
@@ -267,7 +268,7 @@ class Widget {
         code = prompt(w.code);
         if (!code) continue;
       }
-      const {entity_id, device_id, area_id, floor_id, label_id, ...safe} = data || {};
+      const safe = untargeted(data || {});
       hass.callService(domain, service, code ? {...safe, code} : safe, {entity_id: mine.length > 1 ? mine : mine[0]})
         ?.catch?.(() => this.push(true));
     }
@@ -276,9 +277,8 @@ class Widget {
   async ask({slot, index, what, data}) {
     const id = this.bound(slot, index), [domain] = (id || '').split('.');
     if (!ANSWERS.has(`${domain}.${what}`)) return null;
-    const {entity_id, device_id, area_id, floor_id, label_id, ...safe} = data || {};
     const {response} = await this.panel.hass.callWS({
-      type: 'call_service', domain, service: what, service_data: safe, target: {entity_id: id}, return_response: true,
+      type: 'call_service', domain, service: what, service_data: untargeted(data || {}), target: {entity_id: id}, return_response: true,
     });
     return response?.[id] ?? null;
   }
@@ -318,9 +318,10 @@ class Widget {
       type: 'history/history_during_period', entity_ids: [id], minimal_response: !attribute, no_attributes: !attribute,
       significant_changes_only: false, start_time: new Date(Date.now() - span * 3600e3).toISOString(),
     });
-    if (text) return (answer[id] || []).map(row => [(row.lu ?? row.lc) * 1000, row.s]);
-    const points = (answer[id] || [])
-      .map(row => [(row.lu ?? row.lc) * 1000, attribute ? row.a?.[attribute] : numeric(row.s)])
+    const rows = answer[id] || [], at = row => (row.lu ?? row.lc) * 1000;
+    if (text) return rows.map(row => [at(row), row.s]);
+    const points = rows
+      .map(row => [at(row), attribute ? row.a?.[attribute] : numeric(row.s)])
       .filter(([, value]) => Number.isFinite(value));
     const step = Math.ceil(points.length / 240);
     return step > 1 ? points.filter((_, i) => i % step === 0 || i === points.length - 1) : points;
@@ -471,8 +472,8 @@ class PultPanel extends HTMLElement {
     // A change on another page is shown at once: otherwise it looks as if nothing happened.
     const said = this.data.proposal?.note.said;
     // Only what arrives while somebody looks: after a reload the dot on the button is enough.
-    if (this.drawn && said && this.shown !== said) {
-      this.reveal = true;
+    const news = this.drawn && said && this.shown !== said;
+    if (news) {
       const before = id => this.data.current.layout.pages.find(page => page.id === id);
       const touched = holder => fits(holder) && (holder.widgets.some(spec => fits(spec) && this.isProposed(spec))
         || (!!holder.behind && !same(holder.behind, before(holder.id)?.behind)));
@@ -487,7 +488,8 @@ class PultPanel extends HTMLElement {
     this.drawNav();
     this.drawGrid();
     this.drawChat();
-    this.showProposed();
+    // A new proposal is brought into view, clear of the window that covers a corner.
+    if (news) this.widgets.find(widget => widget.proposed)?.node.scrollIntoView({block: 'start'});
     this.watch();
   }
 
@@ -564,13 +566,6 @@ class PultPanel extends HTMLElement {
         this.draw();
       } else if (!now && this.window === id && this.alone) this.close();
     }
-  }
-
-  /** A new proposal is brought into view, clear of the window that covers a corner. */
-  showProposed() {
-    if (!this.reveal) return;
-    this.reveal = false;
-    this.widgets.find(widget => widget.proposed)?.node.scrollIntoView({block: 'start'});
   }
 
   drawNav() {
@@ -805,11 +800,14 @@ class PultPanel extends HTMLElement {
         el('button', {className: 'stop', textContent: w.stop, onclick: () => this.send({type: 'pult/stop'})}));
       if (data.queued.length) lines.push(...data.queued.map(say), line('event', w.queued));
     }
-    const restyled = waiting && !same(this.data.current.theme, this.view.theme);
-    for (const {spec, over, frame} of waiting ? this.widgets.filter(widget => (widget.proposed || restyled) && !widget.failed && widget.over > 3) : []) {
-      const text = w.tight(spec.options?.title || spec.module, over);
-      lines.push(line('event', text), el('button', {className: 'stop', textContent: w.fix,
-        onclick: () => this.ask(`${text} (${spec.id}, ${frame.clientWidth}×${frame.clientHeight} px)`)}));
+    if (waiting) {
+      const restyled = !same(data.current.theme, this.view.theme);
+      const cut = this.widgets.filter(widget => (widget.proposed || restyled) && !widget.failed && widget.over > 3);
+      for (const {spec, over, frame} of cut) {
+        const text = w.tight(spec.options?.title || spec.module, over);
+        lines.push(line('event', text), el('button', {className: 'stop', textContent: w.fix,
+          onclick: () => this.ask(`${text} (${spec.id}, ${frame.clientWidth}×${frame.clientHeight} px)`)}));
+      }
     }
     if (this.failure) lines.push(line('error', this.failure));
     this.log.replaceChildren(...lines);
@@ -830,10 +828,15 @@ class PultPanel extends HTMLElement {
     }
   }
 
-  ask(text, pictures = []) { this.openChat(true); return this.send({type: 'pult/ask', text, page: this.page,
-    pictures: pictures.map(src => src.slice(src.indexOf(',') + 1)),
-    screen: {width: this.stage.clientWidth, height: this.stage.clientHeight, window: this.window}}); }
+  ask(text, pictures = []) {
+    this.openChat(true);
+    return this.send({type: 'pult/ask', text, page: this.page,
+      pictures: pictures.map(src => src.slice(src.indexOf(',') + 1)),
+      screen: {width: this.stage.clientWidth, height: this.stage.clientHeight, window: this.window}});
+  }
+
   decide(what) { return this.send({type: 'pult/decide', what}); }
+
   async save() {
     this.drawGrid();
     this.watch();

@@ -270,12 +270,13 @@ def check_layout(
             _need(isinstance(item.get("title"), str), f"{where} needs a `title`")
             _need(isinstance(item.get("hidden", False), bool), f"{where}: `hidden` must be true or false")
             if what == "page":
+                columns = COLUMNS
                 _check_common(item, entities, where)
-            if what == "window":
-                _need(_int(item.get("w", 6), 1, COLUMNS), f"{where}: `w` must be 1–{COLUMNS}")
+            else:
+                columns = item.get("w", 6)
+                _need(_int(columns, 1, COLUMNS), f"{where}: `w` must be 1–{COLUMNS}")
                 if "show" in item:
                     _check_show(item["show"], entities, where)
-            columns = item.get("w", 6) if what == "window" else COLUMNS
             _check_widgets(item.get("widgets"), widgets, modules, entities, where, columns)
             _need(
                 what == "page" or not any("pin" in (i.get("place") or {}) for i in item["widgets"]),

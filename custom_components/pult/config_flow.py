@@ -86,11 +86,14 @@ async def _addon_form(
 ) -> ConfigFlowResult:
     url, token = await addon.find(flow.hass) or ("", "")
     data = {CONF_AGENT: DEFAULT_AGENT, CONF_MODEL: DEFAULT_MODEL, **current}
-    reason = await _problem(flow.hass, {**data, CONF_URL: url, CONF_TOKEN: token}) if token else ""
+    step_id, reason = "addon_no_token", ""
+    if token:
+        reason = await _problem(flow.hass, {**data, CONF_URL: url, CONF_TOKEN: token}) or ""
+        step_id = "addon_problem" if reason else "addon"
     return flow.async_show_form(
-        step_id="addon_no_token" if not token else "addon_problem" if reason else "addon",
+        step_id=step_id,
         data_schema=_schema(current, by_hand=False),
-        description_placeholders={"reason": reason or ""},
+        description_placeholders={"reason": reason},
     )
 
 

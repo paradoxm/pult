@@ -69,6 +69,12 @@ export default async (page, panel) => {
       if (was?.ended) was.ended += shift;
       doors.push(panel.holds.call(door, 'k', {entity: 'binary_sensor.door', state: 'on', stay: 5}));
     }
+    // With no `stay` too: a door that is open and lost for a moment is still open.
+    const brief = {hass: {states: {}}, held: new Map(), skew: 0};
+    for (const state of ['on', 'unavailable', 'off']) {
+      brief.hass.states['binary_sensor.door'] = {state};
+      doors.push(panel.holds.call(brief, 'k', {entity: 'binary_sensor.door', state: 'on'}));
+    }
     const warm = [['19', {above: 20}], ['21', {above: 20}], ['21', {above: 20, below: 21}], ['5', {below: 10}], ['unknown', {below: 10}], ['open', {}]].map(([state, rule]) =>
       panel.holds.call({hass: {states: {'sensor.t': {state}}}, held: new Map()}, 'k', {entity: 'sensor.t', ...rule}));
 
@@ -151,7 +157,7 @@ export default async (page, panel) => {
   ok('a lock asks for its code unless Home Assistant has one', seen.codes.slice(0, 5).join() === 'asked,lock.a 1234,lock.known undefined,asked,lock.odd 1234', seen.codes);
   ok('an alarm is not touched without the code, and arming asks for none', seen.codes.slice(5).sort().join() === 'alarm_arm_home undefined,alarm_disarm 4321,asked,asked', seen.codes);
   ok('and the question names the action', seen.sure[0] === 'Lock alarm: Снять с охраны. Выполнить?' && seen.sure.at(-1) === 'Lock alarm: alarm arm home. Выполнить?', seen.sure);
-  ok('a sensor that is lost for a moment changes nothing on the screen', seen.doors.join() === 'true,true,true,true,false', seen.doors);
+  ok('a sensor that is lost for a moment changes nothing on the screen', seen.doors.join() === 'true,true,true,true,false,true,true,false', seen.doors);
   ok('a condition on a number', seen.warm.join() === 'false,true,false,true,false,false', seen.warm);
   const [heat, power, beyond, broken, weeks, days, none, shot, old, far, sky, scene] = seen.looks;
   ok('the graph of a thermostat is its temperature', JSON.stringify(heat) === '[[1000,20.5],[3000,21]]', heat);

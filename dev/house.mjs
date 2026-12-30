@@ -30,14 +30,9 @@ export default async (page, panel) => {
 
   await ask('gates');
   await says('what a button does is told in words', 'Открыть ворота новое', 'Сделает Открыть: Garage Door Включить: Bed Light, Яркость: 60 Подождать 30 с Закрыть: Garage Door', 'Нажмите кнопку на виджете');
-  answer = false;
-  await button('Открыть ворота');
-  await wait();
-  ok('a touch by chance opens nothing', asked.length === 1 && asked[0] === 'Открыть ворота. Выполнить?' && (await get()).runs.length === 0, asked);
-  answer = true;
   await button('Открыть ворота');
   await until(async () => /Устройство подтвердило.*● Подождать/.test(await text()));
-  ok('a button of a proposed widget works at once', ['open', 'opening'].includes(await state('cover.garage_door')) && await state('script.gates_open') === undefined);
+  ok('a button of a proposed widget works at once and asks nothing', asked.length === 0 && ['open', 'opening'].includes(await state('cover.garage_door')) && await state('script.gates_open') === undefined);
   await says('each step tells what the device said', 'выполняется', '✓ Открыть: Garage Door', 'Устройство подтвердило', '○ Закрыть');
   const before = await log.locator('[data-since]').innerText();
   await wait(2200);
@@ -56,12 +51,18 @@ export default async (page, panel) => {
   await says('a lock that did not answer is named', 'Выполнено не всё', '! Запереть: Poorly Installed Door', 'Команда отправлена, ответа нет: Poorly Installed Door');
   await press('Оставить');
   ok('Keep makes it a script of Home Assistant', await until(async () => await state('script.gates_open') === 'off'));
-  asked.length = 0;
+  await button('Открыть ворота');
+  ok('a kept button moves the gates at a touch and asks nothing', await until(async () => await state('script.gates_open') === 'on') && asked.length === 0, asked);
+  await call('script.turn_off', 'script.gates_open');
+  await panel.evaluate(node => { node.widgets.find(widget => widget.spec.module === 'gates').spec.confirm = true; });
   answer = false;
   await button('Открыть ворота');
   await wait();
-  ok('a kept button asks before the gates too', asked.length === 1 && await state('script.gates_open') === 'off', asked);
+  ok('one that is told to ask does, and No is no', asked.join() === 'Открыть ворота. Выполнить?' && await state('script.gates_open') === 'off', asked);
   answer = true;
+  await button('Открыть ворота');
+  ok('and Yes is yes', await until(async () => await state('script.gates_open') === 'on') && asked.length === 2, asked);
+  await call('script.turn_off', 'script.gates_open');
   await page.keyboard.press('Escape');
   await panel.getByRole('button', {name: 'Отменить', exact: true}).click();
   ok('Undo takes away the widget and the script', await until(async () => await state('script.gates_open') === undefined) && !(await get()).current.modules.gates);

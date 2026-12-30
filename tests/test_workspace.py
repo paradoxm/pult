@@ -294,6 +294,7 @@ def test_the_conversation_outlives_a_restart(files):
     ("change", "why"),
     [
         ({"screen": "tv"}, "phone or wide"),
+        ({"confirm": "yes"}, "true or false"),
         ({"behind": {}}, "camera"),
         ({"behind": {"camera": "light.a"}}, "a camera"),
         ({"behind": {"camera": "camera.a", "image": "/local/a.png"}}, "camera"),

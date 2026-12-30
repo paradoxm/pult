@@ -72,7 +72,7 @@ FIELDS = {
     "a window": {"id", "title", "w", "show", "widgets"},
     "a widget": {
         *("id", "module", "w", "h", "bind", "options"),
-        *("place", "show", "look", "screen", "behind"),
+        *("place", "show", "look", "screen", "behind", "confirm"),
     },
     "`place`": {"x", "y", "on", "at", "pin", "size", "offset", "spot"},
     "`show`": {"entity", "state", "above", "below", "stay"},
@@ -233,6 +233,7 @@ def _check_widgets(
                 f"{name}: `place.x` and `w` reach over column {columns}",
             )
         _need(isinstance(widget.get("options", {}), dict), f"{name}: `options` must be an object")
+        _need(isinstance(widget.get("confirm", False), bool), f"{name}: `confirm` must be true or false")
         if "show" in widget:
             _check_show(widget["show"], entities, name)
         _check_common(widget, entities, name)

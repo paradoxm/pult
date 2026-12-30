@@ -333,7 +333,7 @@ class Widget {
     }
   }
 
-  async call({slot, service, data, index}) {
+  async call({slot, service, data, index, touched}) {
     const bound = index === 'all' ? [this.spec.bind?.[slot] ?? []].flat() : [this.bound(slot, index)];
     const draft = id => this.proposed && this.panel.draft(id);
     const ids = bound.filter(id => this.panel.hass.states[id] || draft(id));
@@ -346,11 +346,17 @@ class Widget {
     this.calls.push(now);
     const {hass, w} = this.panel;
     const {guarded, shades} = this.panel.data;
-    // What starts others moves the same doors, so it asks the same question. With no answer, any may be such a one.
+    if (this.spec.confirm) {
+      const domain = ids[0].split('.')[0];
+      const localize = await hass.loadBackendTranslation?.('services', domain).catch(() => null);
+      const does = domain === 'script' ? '' : `: ${localize?.(`component.${domain}.services.${service}.name`) || service.replaceAll('_', ' ')}`;
+      if (!confirm(`${ids.map(id => this.entity(id).name).join(', ')}${does}. ${w.sure}`)) return;
+    }
+    // A door must not open because a widget has a bug: it moves only under a finger, and so does what starts others,
+    // since that may move it too. With no answer, any may be such a one.
     const starts = {script: service !== 'turn_off', scene: true, automation: service === 'trigger'};
-    const others = ids.filter(id => starts[id.split('.')[0]]);
-    const risky = others.length ? await hass.callWS({type: 'pult/risky', entities: others}).catch(() => others) : [];
-    if (risky.length && !confirm(`${risky.map(id => this.entity(id).name).join(', ')}. ${w.sure}`)) return;
+    const others = touched ? [] : ids.filter(id => starts[id.split('.')[0]]);
+    if (others.length && (await hass.callWS({type: 'pult/risky', entities: others}).catch(() => others)).length) return;
     const drafts = ids.filter(draft), real = ids.filter(id => !drafts.includes(id));
     for (const id of drafts) this.panel.attempt(...draft(id).order[service] || []);
     for (const domain of new Set(real.map(id => id.split('.')[0]))) {
@@ -358,12 +364,7 @@ class Widget {
       // Without a target it is not about this entity: `script.open_gate` opens the gate whatever it is called on.
       if (!hass.services[domain]?.[service]?.target || FILES.has(`${domain}.${service}`)) continue;
       const attributes = id => hass.states[id].attributes;
-      // A door must not open because a widget has a bug: these ask the person each time.
-      if (guarded.includes(domain) && !(domain === 'cover' && mine.every(id => shades.includes(attributes(id).device_class)))) {
-        const localize = await hass.loadBackendTranslation?.('services', domain).catch(() => null);
-        const does = localize?.(`component.${domain}.services.${service}.name`) || service.replaceAll('_', ' ');
-        if (!confirm(`${mine.map(id => this.entity(id).name).join(', ')}: ${does}. ${w.sure}`)) continue;
-      }
+      if (!touched && guarded.includes(domain) && !(domain === 'cover' && mine.every(id => shades.includes(attributes(id).device_class)))) continue;
       // The code goes from the person to Home Assistant; the module never sees it.
       let code;
       if (domain === 'alarm_control_panel' && mine.some(id => attributes(id).code_format && (service === 'alarm_disarm' || attributes(id).code_arm_required))

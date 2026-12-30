@@ -70,7 +70,7 @@ async def main():
         data = await ask("gates")
         ok("a widget and what its buttons do are one proposal", data["proposal"] and set(data["proposal"]["home"]["scripts"]) == {"gates_open", "door_open"} and any(w["id"] == "gates" for w in data["proposal"]["layout"]["pages"][0]["widgets"]), data["talk"][-1])
         ok("nothing of it is in Home Assistant yet", (yaml("automations.yaml"), yaml("scripts.yaml")) == before and await state("script.gates_open") is None)
-        ok("the panel is told to ask before a door moves", await risky("script.door_open", "script.gates_open", "script.nobody") == ["script.door_open", "script.gates_open"])
+        ok("the panel is told which scripts move a door", await risky("script.door_open", "script.gates_open", "script.nobody") == ["script.door_open", "script.gates_open"])
         await screen("pult/try", what="run", of="scripts/gates_open")
         await screen("pult/try", what="run", of="scripts/gates_open")
         data = await until(lambda data: states(data) and states(data)[2] == "now" and "ok" == states(data)[0])
@@ -95,7 +95,7 @@ async def main():
         await screen("pult/decide", what="keep")
         data = await screen("pult/get")
         ok("Keep puts both in their places", await state("script.gates_open") == "off" and "gates" in data["current"]["modules"] and data["proposal"] is None, await state("script.gates_open"))
-        ok("a kept script is still asked about", await risky("script.door_open") == ["script.door_open"])
+        ok("a kept script is still told so", await risky("script.door_open") == ["script.door_open"])
         await act("script.turn_on", "script.gates_open")
         await asyncio.sleep(1)
         ok("and Home Assistant itself runs it", await state("cover.garage_door") in ("open", "opening") and await state("script.gates_open") == "on")
@@ -313,7 +313,7 @@ async def main():
             return {"alias": "x", "sequence": list(actions)}
 
         data = await ask("with a button, exactly " + json.dumps({"scripts": {"outer": script({"action": "script.turn_on", "target": {"entity_id": "script.inner"}}), "inner": script({"action": "lock.lock", "target": {"entity_id": "lock.front_door"}})}}))
-        ok("a door behind another script is asked about", await risky("script.outer") == ["script.outer"])
+        ok("a door behind another script is told", await risky("script.outer") == ["script.outer"])
         await screen("pult/decide", what="revert")
         data = await ask("with a button, exactly " + json.dumps({"scripts": {"outer": script({"action": "cover.open_cover", "target": {"area_id": "garage"}})}}))
         ok("and gates named by their place", await risky("script.outer") == ["script.outer"])
@@ -451,7 +451,7 @@ async def main():
         for key, action in does.items():
             await editor("script", key, {"alias": key, "sequence": [action]})
         asks = await risky(*[f"script.{key}" for key in does], "scene.leave", "scene.rest", opens, looks)
-        ok("whatever reaches a door asks, and what does not is silent", asks == [f"script.{key}" for key in list(does)[:10]] + ["scene.leave", opens], asks)
+        ok("whatever reaches a door is told, and what does not is not", asks == [f"script.{key}" for key in list(does)[:10]] + ["scene.leave", opens], asks)
     sys.exit(bool(failed))
 
 

@@ -665,6 +665,8 @@ async def ws_try(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -> N
 @websocket_api.async_response
 async def ws_risky(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -> None:
     """Asked at the touch itself: a script may have been changed since the dashboard was drawn."""
-    proposal = await hass.async_add_executor_job(_pult(hass).files.load_proposal)
+    pult = _pult(hass)
+    async with pult.lock:
+        proposal = await hass.async_add_executor_job(pult.files.load_proposal)
     house = {**automate.nothing(), **(proposal or {}).get("home", {})}
     connection.send_result(msg["id"], automate.guarded(hass, house, msg["scripts"]))

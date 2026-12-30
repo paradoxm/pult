@@ -260,7 +260,7 @@ class Widget {
 
   entity(id) {
     const draft = this.proposed && this.panel.draft(id);
-    if (draft) return {...missing(id), name: draft.name, state: draft.on ? 'on' : 'off', text: '', on: draft.on, ok: true};
+    if (draft) return {...missing(id), name: draft.name, state: draft.on ? 'on' : 'off', on: draft.on, ok: true};
     const state = this.panel.hass.states[id];
     if (!state) return null;
     const num = numeric(state.state);
@@ -1043,8 +1043,11 @@ class PultPanel extends HTMLElement {
     // After a restart the conversation is gone, and the proposal still remembers its own part.
     const talk = data.talk.length || !note ? data.talk
       : [...note.asked.map(text => ({who: 'user', text})), {who: 'ai', text: note.said}];
-    const say = ({who, text, pictures, stayed, ...more}) => line(who, who === 'event' ? w.events[text] + (stayed ? `. ${w.stayed(stayed.join(', '))}` : '') : who === 'error' ? this.explain({text, ...more})
-      : [pictures?.length && `▣ ${w.shots(pictures.length)}`, text].filter(Boolean).join('\n'));
+    const say = ({who, text, pictures, stayed, ...more}) => {
+      if (who === 'event') return line(who, w.events[text] + (stayed ? `. ${w.stayed(stayed.join(', '))}` : ''));
+      if (who === 'error') return line(who, this.explain({text, ...more}));
+      return line(who, [pictures?.length && `▣ ${w.shots(pictures.length)}`, text].filter(Boolean).join('\n'));
+    };
     const lines = talk.map(say);
     if (!data.ai) lines.push(line('ai', data.token_missing ? w.noToken : w.errors.absent));
     else if (!lines.length) lines.push(line('ai', w.hello));

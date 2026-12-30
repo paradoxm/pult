@@ -41,7 +41,17 @@ export default async (page, panel) => {
     const typed = ['1234', '1234', '', '4321'];
     window.prompt = () => { codes.push('asked'); return typed.shift(); };
     window.confirm = text => { if (text.startsWith('Lock')) return true; asked.push(text); return false; };
-    hass.callWS = async message => (message.type === 'pult/risky' ? Promise.reject({code: 3}) : message.type === 'config/entity_registry/get' ? message.entity_id === 'lock.odd' ? Promise.reject({code: 'not_found'}) : {options: message.entity_id === 'lock.known' ? {lock: {default_code: '1'}} : {}} : message.type === 'call_service' ? message.target.entity_id === 'weather.mute' ? {response: {}} : message.target.entity_id === 'weather.off' ? Promise.reject({code: 'home_assistant_error'}) : {response: {[message.target.entity_id]: {forecast: [1]}}} : {'light.a': [{lu: 1, s: 'on'}]});
+    hass.callWS = async ({type, entity_id, target}) => {
+      if (type === 'pult/risky') throw {code: 3};
+      if (type === 'config/entity_registry/get') {
+        if (entity_id === 'lock.odd') throw {code: 'not_found'};
+        return {options: entity_id === 'lock.known' ? {lock: {default_code: '1'}} : {}};
+      }
+      if (type !== 'call_service') return {'light.a': [{lu: 1, s: 'on'}]};
+      if (target.entity_id === 'weather.mute') return {response: {}};
+      if (target.entity_id === 'weather.off') throw {code: 'home_assistant_error'};
+      return {response: {[target.entity_id]: {forecast: [1]}}};
+    };
     // The names of the services do not always come, and the question is asked all the same.
     hass.loadBackendTranslation = () => Promise.reject({code: 3});
     add('weather.mute', 'sunny');
@@ -147,7 +157,7 @@ export default async (page, panel) => {
     await panel.hass.callService('light', 'turn_off', {}, {entity_id: 'all'});
     place.append(panel);
     await new Promise(done => setTimeout(done, 3000));
-    const {ready} = panel.hass.connection.eventListeners ? {ready: panel.hass.connection.eventListeners.get('ready') || []} : {ready: []};
+    const ready = panel.hass.connection.eventListeners?.get('ready') || [];
     return {count: panel.widgets.length, failed: panel.widgets.filter(widget => widget.failed).length, listeners: ready.filter(listener => listener === panel.again).length};
   });
   ok('a page taken out and put back works', back.count > 5 && back.failed === 0, back);

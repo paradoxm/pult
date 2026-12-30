@@ -8,7 +8,11 @@ export default async (page, panel) => {
   const log = panel.locator('.log'), input = panel.locator('form input:not([type=file])');
   const get = () => panel.evaluate(node => node.hass.callWS({type: 'pult/get'}));
   const state = id => panel.evaluate((node, id) => node.hass.states[id]?.state, id);
-  const call = (service, id) => panel.evaluate((node, [service, id]) => node.hass.callService(...service.split('.'), {entity_id: id}), [service, id]).then(() => service.startsWith('switch.') ? until(async () => service.endsWith(await state(id))) : 0).then(() => wait(400));
+  const call = async (service, id) => {
+    await panel.evaluate((node, [service, id]) => node.hass.callService(...service.split('.'), {entity_id: id}), [service, id]);
+    if (service.startsWith('switch.')) await until(async () => service.endsWith(await state(id)));
+    await wait(400);
+  };
   const text = () => log.evaluate(node => node.innerText.replace(/\s+/g, ' '));
   const press = name => panel.locator('section').getByRole('button', {name, exact: true}).click().then(() => wait());
   const until = async right => { for (let i = 0; i < 60 && !await right(); i++) await wait(250); return right(); };

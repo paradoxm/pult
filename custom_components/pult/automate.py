@@ -496,10 +496,11 @@ class Trial:
         """Do its actions now, for real, and write down how each of them went."""
         one = await self._ready(kind, key, config)
         state = self.hass.states.get(entity_of(self.hass, kind, key))
-        self.spawn(
-            self._told(one.async_trigger({"trigger": {"platform": None}}, context, True)) if isinstance(one, AutomationEntity)
-            else self._told(one.async_run({"this": state and state.as_dict()}, context))
-        )
+        if isinstance(one, AutomationEntity):
+            work = one.async_trigger({"trigger": {"platform": None}}, context, True)
+        else:
+            work = one.async_run({"this": state and state.as_dict()}, context)
+        self.spawn(self._told(work))
 
     async def _told(self, work: Any) -> None:
         try:

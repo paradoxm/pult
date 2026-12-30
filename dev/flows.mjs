@@ -1,5 +1,7 @@
 // Every road a person can take, against the stand-in AI. Prints one line for each check.
 export default async (page, panel) => {
+  const questions = [];
+  page.on('dialog', dialog => { questions.push(dialog.message()); return questions.length === 1 ? dialog.dismiss() : dialog.accept(); });
   const ok = (name, pass, more = '') => console.log(pass ? 'ok  ' : 'FAIL', name, pass ? '' : more);
   const get = () => page.evaluate(() => document.querySelector('home-assistant').hass.callWS({type: 'pult/get'}));
   const ws = message => page.evaluate(message => document.querySelector('home-assistant').hass.callWS(message), message);
@@ -117,6 +119,10 @@ export default async (page, panel) => {
   await press('Оставить');
   data = await get();
   ok('keeping saves it, with a version to go back to', ids(data.current).includes('moon') && data.versions === 1);
+  await press('Отменить');
+  await page.waitForTimeout(500);
+  data = await get();
+  ok('undo asks first, and no is no', questions.length === 1 && ids(data.current).includes('moon') && data.versions === 1, questions);
   await press('Отменить');
   data = await get();
   ok('undo brings the old one back', ids(data.current) === before && !data.current.modules.moon);

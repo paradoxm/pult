@@ -61,7 +61,7 @@ class Pult:
         self.agent: Agent | None = None
         self.found: tuple[str, str] | None = None
         self.search: asyncio.Task[Any] | None = None
-        self.trial = automate.Trial(hass, Path(hass.config.path("pult")) / "replaced.json", self.tell)
+        self.trial = automate.Trial(hass, Path(hass.config.path("pult")) / "replaced.json", self.tell, self.lock)
 
     def tell(self, event: dict[str, Any]) -> None:
         for listener in list(self.hass.data[DOMAIN]):
@@ -106,7 +106,8 @@ class Pult:
             "was": proposal["note"].get("home") if proposal else None,
             "runs": list(self.trial.runs),
             "listening": self.trial.listening,
-            "guarded": automate.guarded(self.hass, (proposal or {}).get("home") or automate.nothing(), [files["current"]["layout"], proposal and proposal["layout"]]),
+            "guarded": sorted(automate.GUARDED),
+            "shades": sorted(automate.SHADES),
             "ai": bool(found and found[1]),
             "token_missing": bool(found and not found[1]),
             "busy": self.task is not None,
@@ -242,7 +243,11 @@ class Pult:
         except HomeAssistantError as err:
             now, unread = automate.nothing(), err
         veil = automate.Veil()
-        items, able = home.entities(self.hass, service=True), home.abilities(self.hass)
+        # An automation that is being tried is not a thing to build on.
+        items, able = (
+            [one for one in found if not one["id"].startswith(f"automation.{automate.TRY}")]
+            for found in (home.entities(self.hass, service=True), home.abilities(self.hass))
+        )
         before = self.before()
         known = {state.entity_id for state in self.hass.states.async_all()}
 
@@ -377,7 +382,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: PultEntry) -> bool:
         await hass.http.async_register_static_paths(
             [StaticPathConfig("/pult_static", str(HERE / "www"), False)]
         )
-        for command in (ws_get, ws_subscribe, ws_ask, ws_stop, ws_decide, ws_save, ws_try):
+        for command in (ws_get, ws_subscribe, ws_ask, ws_stop, ws_decide, ws_save, ws_try, ws_risky):
             websocket_api.async_register_command(hass, command)
 
     version = (await async_get_integration(hass, DOMAIN)).version
@@ -500,6 +505,8 @@ async def ws_decide(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -
         return
 
     run = hass.async_add_executor_job
+    # What an undo leaves because the person has changed it since.
+    stayed: list[str] = []
 
     async def decide() -> bool:
         if msg["what"] == "undo":
@@ -513,11 +520,15 @@ async def ws_decide(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -
                 return False
             if house := undone.get("home"):
                 try:
-                    await automate.apply(hass, house["back"], house["made"])
+                    back = await automate.apply(hass, house["back"], house["made"])
                 except (OSError, HomeAssistantError):
                     if now:
                         await run(pult.files.save, now, True, house)
                     raise
+                stayed.extend(
+                    str((config or house["back"][kind][key] or {}).get("alias") or key)
+                    for kind, items in house["made"].items() for key, config in items.items() if key not in back[kind]
+                )
         if msg["what"] == "keep" and pult.files.proposal.exists():
             if not (proposal := await run(pult.files.load_proposal)):
                 raise OSError("the proposal cannot be read")
@@ -563,7 +574,7 @@ async def ws_decide(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -
         return
     if not done:
         return
-    pult.talk.append({"who": "event", "text": msg["what"]})
+    pult.talk.append({"who": "event", "text": msg["what"], **({"stayed": stayed} if stayed else {})})
     await pult.remember()
     connection.send_result(msg["id"])
     pult.tell({"type": "changed"})
@@ -648,3 +659,12 @@ async def ws_try(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -> N
         connection.send_error(msg["id"], "untried", str(err))
         return
     connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command({vol.Required("type"): "pult/risky", vol.Required("scripts"): vol.All([str], vol.Length(max=200))})
+@websocket_api.async_response
+async def ws_risky(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -> None:
+    """Asked at the touch itself: a script may have been changed since the dashboard was drawn."""
+    proposal = await hass.async_add_executor_job(_pult(hass).files.load_proposal)
+    house = {**automate.nothing(), **(proposal or {}).get("home", {})}
+    connection.send_result(msg["id"], automate.guarded(hass, house, msg["scripts"]))

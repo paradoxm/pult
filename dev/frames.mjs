@@ -41,10 +41,13 @@ export default async (page, panel) => {
     const typed = ['1234', '1234', '', '4321'];
     window.prompt = () => { codes.push('asked'); return typed.shift(); };
     window.confirm = text => { if (text.startsWith('Lock')) return true; asked.push(text); return false; };
-    hass.callWS = async message => (message.type === 'config/entity_registry/get' ? message.entity_id === 'lock.odd' ? Promise.reject({code: 'not_found'}) : {options: message.entity_id === 'lock.known' ? {lock: {default_code: '1'}} : {}} : message.type === 'call_service' ? message.target.entity_id === 'weather.off' ? Promise.reject({code: 'home_assistant_error'}) : {response: {[message.target.entity_id]: {forecast: [1]}}} : {'light.a': [{lu: 1, s: 'on'}]});
-    add('weather.home', 'sunny');
-    const all = make({l: ['light.gone', 'light.a', 'light.c'], b: 'cover.blind', g: 'cover.gate', w: 'weather.home'}, run(`api.call('l', 'turn_off', {}, 'all'); api.call('b', 'open_cover'); api.call('g', 'open_cover');
-      Promise.all([api.ask('w', 'get_forecasts', {type: 'daily'}), api.ask('l', 'turn_on', {}, 1), api.states('l', 24, 1)]).then(answers => say(JSON.stringify(answers)));`));
+    hass.callWS = async message => (message.type === 'pult/risky' ? Promise.reject({code: 3}) : message.type === 'config/entity_registry/get' ? message.entity_id === 'lock.odd' ? Promise.reject({code: 'not_found'}) : {options: message.entity_id === 'lock.known' ? {lock: {default_code: '1'}} : {}} : message.type === 'call_service' ? message.target.entity_id === 'weather.mute' ? {response: {}} : message.target.entity_id === 'weather.off' ? Promise.reject({code: 'home_assistant_error'}) : {response: {[message.target.entity_id]: {forecast: [1]}}} : {'light.a': [{lu: 1, s: 'on'}]});
+    // The names of the services do not always come, and the question is asked all the same.
+    hass.loadBackendTranslation = () => Promise.reject({code: 3});
+    add('weather.mute', 'sunny');
+    add('weather.home', 'sunny'); add('script.unknown', 'off');
+    const all = make({l: ['light.gone', 'light.a', 'light.c'], b: 'cover.blind', g: 'cover.gate', w: 'weather.home', m: 'weather.mute', s: 'script.unknown'}, run(`api.call('s', 'turn_on'); api.call('l', 'turn_off', {}, 'all'); api.call('b', 'open_cover'); api.call('g', 'open_cover');
+      Promise.all([api.ask('w', 'get_forecasts', {type: 'daily'}), api.ask('l', 'turn_on', {}, 1), api.states('l', 24, 1), api.ask('m', 'get_forecasts', {type: 'daily'})]).then(answers => say(JSON.stringify(answers)));`));
     add('lock.odd', 'locked', {code_format: '^\\d{4}$', friendly_name: 'Lock C'});
     const heard = count => new Promise(done => { const timer = setInterval(() => { if (codes.length >= count) { clearInterval(timer); done(); } }, 20); setTimeout(done, 8000); });
     make({a: 'lock.a'}, run(`api.call('a', 'unlock');`));
@@ -151,8 +154,9 @@ export default async (page, panel) => {
   ok('and listens once', back.listeners === 1, back);
   ok('a command goes to the entity that was touched', seen.calls.some(call => call.join() === 'toggle,light.a') && !seen.calls.some(call => call[1] === 'light.gone'), seen.calls);
   ok('one command goes to the whole list', seen.calls.some(call => call.join() === 'turn_off,light.a,light.c'), seen.calls);
-  ok('a blind moves at once, a gate asks', seen.calls.some(call => call[1] === 'cover.blind') && !seen.calls.some(call => call[1] === 'cover.gate') && seen.asked.length === 1, seen.asked);
-  ok('a module gets a forecast and states, and no more', seen.all.join() === '[{"forecast":[1]},null,[[1000,"on"]]]', seen.all);
+  ok('a blind moves at once, a gate asks', seen.calls.some(call => call[1] === 'cover.blind') && !seen.calls.some(call => call[1] === 'cover.gate') && seen.asked.length === 2 && seen.asked.includes('cover.gate: open cover. Выполнить?'), seen.asked);
+  ok('a script nobody can vouch for asks too', seen.asked.some(text => text.startsWith('script.unknown')) && !seen.calls.some(call => call[1] === 'script.unknown'), seen.asked);
+  ok('a module gets a forecast and states, and no more', seen.all.join() === '[{"forecast":[1]},null,[[1000,"on"]],null]', seen.all);
   ok('up and down on a plain lamp are on and off', seen.calls.filter(call => call[1] === 'light.plain').map(call => call[0]).join() === 'turn_on,turn_off', seen);
   ok('a lock asks for its code unless Home Assistant has one', seen.codes.slice(0, 5).join() === 'asked,lock.a 1234,lock.known undefined,asked,lock.odd 1234', seen.codes);
   ok('an alarm is not touched without the code, and arming asks for none', seen.codes.slice(5).sort().join() === 'alarm_arm_home undefined,alarm_disarm 4321,asked,asked', seen.codes);

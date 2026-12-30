@@ -259,12 +259,12 @@ class Widget {
     Object.assign(this, {panel, spec, source, proposed, clear, sent: null, calls: []});
     this.node = el('div', {className: 'widget' + (proposed ? ' proposed' : '')});
     this.node.dataset.id = spec.id;
-    this.frame = el('iframe', {title: spec.options?.title || spec.module});
+    const title = spec.options?.title || spec.module;
+    this.frame = el('iframe', {title: proposed ? `${title}, ${panel.w.proposed}` : title});
     this.frame.setAttribute('sandbox', 'allow-scripts');
     this.frame.onload = () => this.post({type: 'module', source});
     this.frame.srcdoc = caseHtml(frameHtml(panel.runtime, panel.font, {...panel.view.theme, ...spec.look}, clear));
     this.node.append(this.frame);
-    if (proposed) this.node.append(el('span', {className: 'tag', textContent: panel.w.proposed}));
     if (source === undefined) this.fail(panel.w.gone);
   }
 
@@ -798,9 +798,16 @@ class PultPanel extends HTMLElement {
     this.drawNav();
     this.drawGrid();
     this.drawChat();
-    // A new proposal is brought into view, clear of the window that covers a corner.
-    if (news) this.widgets.find(widget => widget.proposed)?.node.scrollIntoView({block: 'start'});
+    if (news) this.reveal(this.widgets.find(widget => widget.proposed)?.node);
     this.watch();
+  }
+
+  /** A new proposal is brought into view, clear of the conversation. What is in view already stays where it is. */
+  reveal(node) {
+    if (!node) return;
+    const at = node.getBoundingClientRect(), box = this.stage.getBoundingClientRect(), chat = this.chat.getBoundingClientRect();
+    const under = chat.height && at.right > chat.left && at.left < chat.right && at.bottom > chat.top;
+    if (under || at.top < box.top || at.bottom > box.bottom) node.scrollIntoView({block: 'start'});
   }
 
   /** Shows a page or a window. False when there is none with this id. */

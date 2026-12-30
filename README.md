@@ -41,7 +41,8 @@ lights blue"*. The change appears on the screen, marked as proposed, with two bu
 - **One look.** *"Give everything a thin frame"*, *"rounder"*: the look belongs to the whole dashboard, and the next
   widget the AI draws follows it.
 - **Editing by hand**, for when moving a widget is quicker than asking.
-- **Tablet and phone**, in English and Russian.
+- **On the wall and in your pocket.** The same dashboard rearranges itself for a phone.
+- **In your language**, if it is English or Russian: Pult follows your Home Assistant profile.
 
 ## Install
 

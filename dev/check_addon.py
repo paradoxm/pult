@@ -160,6 +160,8 @@ async def not_the_system() -> None:
         assert not await passes({"target": {"entity_id": "switch.addon"}})
         assert not await passes(everything) and not await passes(guess)
         assert await passes(guess, {"action": "switch.turn_off", **guess}), "what the person wrote stays"
+        assert not await passes(everything, {"action": "switch.turn_off", **guess}), "and opens no way to more"
+        assert not await passes({"action": "scene.apply", "data": {"entities": {"switch.addon": "off"}}})
         entries["switch.addon"].disabled_by = "integration"
         assert await passes(everything) and await passes(guess), "a home without such switches loses nothing"
 

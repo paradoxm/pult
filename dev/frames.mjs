@@ -173,7 +173,7 @@ export default async (page, panel) => {
     const Widget = panel.widgets[0].constructor, {runtime, font, view, w, data, hass} = panel, id = 'cover.garage_door';
     window.moved = [];
     const stand = {hass: {states: {[id]: hass.states[id]}, services: hass.services, callService: async () => moved.push(Date.now())}, runtime, font, view, w, data, lang: 'ru', leaveChat() {}};
-    const widget = new Widget(stand, {id: 'x', module: 'x', bind: {g: id}}, `pult.module({slots: {g: {}}, setup(root, api) { root.style.height = '150px'; setInterval(() => api.call('g', 'open_cover'), 600); return () => {}; }});`, {proposed: false, clear: false});
+    const widget = new Widget(stand, {id: 'x', module: 'x', bind: {g: id}}, `pult.module({slots: {g: {}}, setup(root, api) { root.innerHTML = '<select style="position:absolute;top:120px"><option>a<option>b</select>'; root.style.height = '150px'; setInterval(() => api.call('g', 'open_cover'), 600); return () => {}; }});`, {proposed: false, clear: false});
     const listener = event => { if (event.source === widget.frame.contentWindow) widget.receive(event.data); };
     addEventListener('message', listener);
     widget.node.id = 'mad';
@@ -193,6 +193,13 @@ export default async (page, panel) => {
   const after = await moved();
   await page.waitForTimeout(2000);
   ok('it does under a finger that holds, and a second after no more', held >= 3 && await moved() === after, [held, after, await moved()]);
+  const list = page.locator('#mad').frameLocator('iframe').frameLocator('iframe').locator('select');
+  await list.focus();
+  await page.waitForTimeout(1300);
+  const before = await moved();
+  await page.keyboard.press('ArrowDown');
+  await page.waitForTimeout(900);
+  ok('a choice in a list is a touch too', before === after && await moved() > before && await list.inputValue() === 'b', [after, before, await moved()]);
   await page.evaluate(() => window.calm());
   const visits = [], sink = http.createServer((request, response) => { visits.push(request.url); response.writeHead(204).end(); });
   sink.on('connection', () => visits.push('a connection'));

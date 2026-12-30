@@ -181,8 +181,10 @@ const missing = id => ({id, name: id, state: 'unavailable', text: '', num: null,
 
 // What is typed and not sent lives as long as the tab, whatever page is opened in between.
 const store = (key, value) => {
-  sessionStorage.removeItem(`pult-${key}`);
-  try { sessionStorage.setItem(`pult-${key}`, JSON.stringify(value)); } catch { /* No room for the pictures. */ }
+  try {
+    sessionStorage.removeItem(`pult-${key}`);
+    sessionStorage.setItem(`pult-${key}`, JSON.stringify(value));
+  } catch { /* No room for the pictures. */ }
 };
 const stored = key => { try { return JSON.parse(sessionStorage.getItem(`pult-${key}`)); } catch { return null; } };
 
@@ -611,14 +613,16 @@ class PultPanel extends HTMLElement {
     }
   }
 
-  /** After an update the old code of an open screen is replaced as soon as nobody is in the middle of something. */
+  /** After an update the old code of an open screen is replaced when nobody has touched it for a minute. */
   renew() {
     const version = this.data?.version;
-    if (!version || VERSION === `?v=${version}` || this.saves || this.deciding || this.editing || this.window || this.shadowRoot?.activeElement === this.input) return;
+    // A touch in any frame wakes the panel too.
+    if (navigator.userActivation?.isActive) this.touchedAt = Date.now();
+    if (!version || VERSION === `?v=${version}` || this.saves || this.deciding || Date.now() - this.touchedAt < 60e3 || this.data.runs.some(run => run.going)) return;
     // Once: a copy kept by the browser must not make it reload for ever.
-    if (sessionStorage.getItem('pult-version') === version) return;
-    sessionStorage.setItem('pult-version', version);
-    location.reload();
+    if (stored('version') === version) return;
+    store('version', version);
+    if (stored('version') === version) location.reload();
   }
 
   trouble(text, damaged) {
@@ -1156,6 +1160,8 @@ class PultPanel extends HTMLElement {
     if (what !== 'undo' || confirm(this.w.sureUndo)) {
       this.mine = null;
       await this.send({type: 'pult/decide', what, seen});
+      // The next decision is about what is there after this one.
+      await this.load();
     }
     this.deciding = false;
   }

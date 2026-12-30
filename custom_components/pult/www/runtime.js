@@ -116,7 +116,7 @@ const pult = (() => {
   });
   addEventListener('resize', draw);
   addEventListener('click', () => send({type: 'click'}), true);
-  for (const kind of ['pointerdown', 'pointerup', 'pointercancel', 'keydown', 'click']) {
+  for (const kind of ['pointerdown', 'pointerup', 'pointercancel', 'keydown', 'click', 'change']) {
     addEventListener(kind, event => {
       if (!event.isTrusted) return;
       down = kind === 'pointerdown' ? Date.now() : 0;

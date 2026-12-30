@@ -288,10 +288,13 @@ async def check(hass: HomeAssistant, house: Any, now: House) -> None:
             for entity_id in _entities(config) - _entities(old) - made:
                 need(hass.states.get(entity_id) is not None, f"{where}: there is no {entity_id}")
             named = {value for name, value in _walk(config) if name == "entity_id" and isinstance(value, str)}
-            aimed = _aimed(hass, config, {"switch", "homeassistant"})
-            if aimed is None and any(one.platform == "hassio" and one.domain == "switch" and not one.disabled_by for one in registry.entities.values()):
-                need(old is not None and _aimed(hass, old, {"switch", "homeassistant"}) is None, f"{where}: name the switches one by one, without `all` and templates; those of the system are not allowed here")
-            for one in named | (aimed or set()):
+            switches = {"switch", "homeassistant"}
+            if any(one.platform == "hassio" and one.domain == "switch" and not one.disabled_by for one in registry.entities.values()):
+                there = [node for _, node in _walk(old)]
+                for _, node in _walk(config):
+                    clear = not isinstance(node, dict) or not {"action", "service", "service_template"} & set(node) or node in there or _aimed(hass, node, switches) is not None
+                    need(clear, f"{where}: name the switches one by one, without `all` and templates; those of the system are not allowed here")
+            for one in named | _members(config) | (_aimed(hass, config, switches) or set()):
                 entry = registry.async_get(one)
                 need(not entry or entry.platform != "hassio", f"{where}: {one} belongs to the system, it is not allowed here")
             entry = registry.async_get(entity_of(hass, kind, key))

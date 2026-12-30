@@ -4,6 +4,7 @@ import asyncio
 import base64
 import copy
 import json
+import subprocess
 import sys
 
 import aiohttp
@@ -16,6 +17,11 @@ def ok(name, passed, more=""):
     print("ok  " if passed else "FAIL", name, "" if passed else more)
     if not passed:
         failed.append(name)
+
+
+def files(command):
+    """What happens to the files of the dashboard behind its back."""
+    return subprocess.run(["docker", "exec", "-w", "/config/pult", "pult-test", "sh", "-c", command], check=True, capture_output=True, text=True).stdout
 
 
 class Screen:
@@ -57,7 +63,7 @@ async def main():
             await asyncio.sleep(1.5)
 
         async def settled():
-            for _ in range(40):
+            for _ in range(160):
                 if not (data := await screen("pult/get"))["busy"]:
                     return data
                 await asyncio.sleep(0.25)
@@ -77,6 +83,8 @@ async def main():
             guest = await Screen.open(session, (await r.json())["access_token"])
 
         start = await screen("pult/get")
+        rooms = start["current"]["layout"]["pages"][2]["widgets"]
+        ok("a room with a thermometer and no heating starts with a graph", any(w["module"] == "graph" and w["bind"]["value"] == "sensor.outside_temperature" for w in rooms), rooms)
         first, second = (copy.deepcopy(start["current"]["layout"]) for _ in range(2))
         first["pages"][0]["title"] = "First"
         second["pages"][0]["title"] = "Second"
@@ -116,6 +124,53 @@ async def main():
         ok("and what an entity can do", "supported_color_modes" in told and "access_token" not in told and "entity_picture" not in told)
         if (await screen("pult/get"))["proposal"]:
             await screen("pult/decide", what="revert")
+        lamp = next(line.split('"')[3] for line in told.splitlines() if line.startswith('{"id": "light.'))
+        await screen("config/entity_registry/update", entity_id=lamp, hidden_by="user")
+        await screen("pult/ask", text="tell me")
+        # What was said before is told too, so only the list at the end counts.
+        told = (await settled())["talk"][-1]["text"].rsplit("style.md:", 1)[1]
+        ok("what the person hid stays hidden from the AI", f'"{lamp}"' not in told and '"light.' in told, told[:400])
+        await screen("config/entity_registry/update", entity_id=lamp, hidden_by=None)
+        if (await screen("pult/get"))["proposal"]:
+            await screen("pult/decide", what="revert")
+
+        await screen("pult/ask", text="a question")
+        data = await settled()
+        ok("an answer with no change is only an answer", data["talk"][-1] == {"who": "ai", "text": "Which lamp?"} and data["proposal"] is None, data["talk"][-1])
+        await screen("pult/ask", text="garbled")
+        data = await settled()
+        ok("a file that is not JSON goes back to the AI once", data["proposal"] and data["proposal"]["layout"]["pages"][0]["title"].startswith("Mended"), data["talk"][-1])
+        before = data["current"]
+        files("echo '{\"pages\": []}' > proposal/layout.json")
+        ok("a proposal spoilt on the disk is not kept", (await screen("pult/decide", what="keep")).get("code") == "invalid" and (await screen("pult/get"))["current"] == before)
+        files("echo '{' > proposal/layout.json")
+        ok("nor one that cannot be read", (await screen("pult/decide", what="keep")).get("code") == "unsaved")
+        data = await screen("pult/get")
+        ok("and the dashboard opens without it", data["current"] == before and data["proposal"] is None)
+        await screen("pult/decide", what="revert")
+
+        # A file in the way of the folder stands for a disk that takes nothing more.
+        versions = data["versions"]
+        files("touch history/new")
+        ok("a full disk is told", (await screen("pult/save", layout=second, base=data["revision"])).get("code") == "unsaved")
+        files("rm history/new")
+        data = await screen("pult/get")
+        ok("and changes nothing", data["current"] == before and data["versions"] == versions)
+        answer = await screen("pult/save", layout={"pages": []}, base=data["revision"])
+        ok("a dashboard with no pages is refused", answer.get("code") == "invalid" and (await screen("pult/get"))["current"] == before, answer)
+        files("mv talk.json kept.json; mkdir talk.json")
+        await screen("pult/ask", text="a question")
+        data = await settled()
+        ok("a conversation that cannot be saved still goes on", data["talk"][-1]["text"] == "Which lamp?" and not data["busy"], data["talk"][-1])
+        files("rmdir talk.json; mv kept.json talk.json")
+        files("cp current/layout.json good.json; echo '{' > current/layout.json")
+        ok("damaged files are named", (await screen("pult/get")).get("code") == "unreadable")
+        await screen("pult/ask", text="a question")
+        await asyncio.sleep(1.5)
+        files("mv good.json current/layout.json")
+        data = await screen("pult/get")
+        ok("a request over them ends with an error, not in silence", data["talk"][-1].get("code") == "internal" and not data["busy"], data["talk"][-1])
+        ok("and the next one works", (await screen("pult/ask", text="a question")) is None and (await settled())["talk"][-1]["who"] == "ai")
 
         jpeg = base64.b64encode(b"\xff\xd8\xff picture").decode()
         for bad in ("bm8=", "?", jpeg * 200_000):
@@ -168,6 +223,7 @@ async def main():
         await screen("pult/ask", text="slow nap")
         await asyncio.sleep(2)
         data = await screen("pult/get")
+        ok("nothing is decided during the work", (await screen("pult/decide", what="undo")).get("code") == "busy")
         ok("waiting for the limit is told", (data["paused"] or {}).get("at", "").startswith("2030"), data["paused"])
         ok("a save during the work says so", (await screen("pult/save", layout=first)).get("code") == "busy")
         ok("and the wait ends", not (await settled())["busy"])

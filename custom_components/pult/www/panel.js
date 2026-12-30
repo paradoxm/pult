@@ -860,8 +860,8 @@ class PultPanel extends HTMLElement {
     store('text', this.input.value);
     store('pictures', this.pictures);
     this.shots.hidden = !this.pictures.length;
-    this.shots.replaceChildren(...this.pictures.map(src => el('button', {type: 'button', ariaLabel: this.w.dropShot, title: this.w.dropShot,
-      onclick: () => { this.pictures = this.pictures.filter(it => it !== src); this.drawShots(); this.input.focus(); }},
+    this.shots.replaceChildren(...this.pictures.map((src, i) => el('button', {type: 'button', ariaLabel: this.w.dropShot, title: this.w.dropShot,
+      onclick: () => { this.pictures = this.pictures.filter((_, at) => at !== i); this.drawShots(); this.input.focus(); }},
     el('img', {src, alt: ''}), el('span', {textContent: '✕'}))));
   }
 

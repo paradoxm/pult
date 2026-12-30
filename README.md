@@ -121,8 +121,8 @@ A widget written by an AI is code, so Pult does not trust it.
   entities of other widgets. It sees and controls only the entities it is bound to.
 - While a change is only proposed, its widgets work only when you touch them, so that you can try them, and do nothing by themselves.
 - A proposed automation does nothing until you press **Try it**, **Do it now** or **Keep**. The AI cannot press them.
-- Locks, alarms, gates, garage doors, valves, sirens and lawn mowers ask you before every action, also when a button does it through a script, a scene, a group or an automation. Pult knows them by their type in Home Assistant: a gate that is a plain switch or button there does not ask. An automation you try or keep does not ask. If your alarm has a code, the
-  panel asks for it and the module never sees it.
+- Buttons act at once. If you want to be asked first, tell the AI: "ask me before the gate opens", and that widget asks before every command.
+- A widget moves locks, alarms, gates, garage doors, valves, sirens and lawn mowers only when you touch it, never by itself. Pult knows them by their type in Home Assistant. If your alarm or lock has a code, the panel asks for it and the module never sees it.
 - A module that breaks goes dark alone. The rest of the page and the **Put back** button keep working.
 - An automation cannot run shell commands, restart Home Assistant or control add-ons.
 - The AI edits copies of the dashboard's files and of your automations. It has no access to Home Assistant, its files or its

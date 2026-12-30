@@ -133,8 +133,11 @@ pult.module({
 - Never put an entity id, a room name or a person's name in a module: they belong in `bind` and
   `options`. The same module must work in another home.
 - Put text on screen with `textContent`, never `innerHTML`, when it comes from `ctx`.
-- Locks, alarms, sirens, valves, gates and garage doors ask for confirmation, and an alarm for its code, by
-  themselves: draw neither. Blinds, curtains and shutters move at once.
+- Nothing asks before it acts. Only when the user wants to be asked, put `"confirm": true` in the widget in
+  layout.json: Pult then shows its own question before every command of that widget. Never add it unasked and
+  never draw one, unless the user wants it for only some of the buttons: then the module asks by a second touch.
+- An alarm and a lock ask for their code by themselves: do not draw it. These, sirens, valves, gates and garage doors
+  take a command only within 5 seconds of a touch on the widget.
 - Never call a service from `setup` or from an update, only in answer to a touch.
 - A button that does several things in turn is bound to a script, `script.<id>`: see `in/HOME.md`. Its slot has
   `domain: ['script']`.

@@ -42,7 +42,7 @@ STEP = "pult_step"
 TRY = "pult_try_"
 # They reach past the devices of the home, and a line on the screen cannot tell what they would do.
 FORBIDDEN = {"shell_command", "python_script", "pyscript", "rest_command", "hassio", "backup", "homeassistant.stop", "homeassistant.restart", "update.install"}
-# The panel asks before these each time, so a script that does it has to ask too.
+# A widget moves these only under a finger, and so must one that starts a script that does it.
 GUARDED = {"lock", "alarm_control_panel", "cover", "valve", "lawn_mower", "siren"}
 SHADES = {"awning", "blind", "curtain", "shade", "shutter"}
 WAIT = {"cover": 60, "valve": 60, "alarm_control_panel": 60, "lock": 20}

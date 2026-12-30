@@ -38,10 +38,11 @@ export default async (page, panel) => {
     add('cover.blind', 'open', {device_class: 'blind'}); add('cover.gate', 'closed', {device_class: 'gate'});
     const asked = [], confirm = window.confirm;
     add('lock.a', 'locked', {code_format: '^\\d{4}$', friendly_name: 'Lock A'}); add('lock.known', 'locked', {code_format: '^\\d{4}$', friendly_name: 'Lock B'});
+    const finger = (widget, confirm) => { const act = widget.call.bind(widget); widget.spec.confirm = confirm; widget.call = data => act({...data, touched: true}); };
     const codes = [], prompt = window.prompt;
     const typed = ['1234', '1234', '', '4321'];
     window.prompt = () => { codes.push('asked'); return typed.shift(); };
-    window.confirm = text => { if (text.startsWith('Lock')) return true; asked.push(text); return false; };
+    window.confirm = text => { asked.push(text); return !text.startsWith('No'); };
     hass.callWS = async ({type, entity_id, target}) => {
       if (type === 'pult/risky') throw {code: 3};
       if (type === 'config/entity_registry/get') {
@@ -53,8 +54,6 @@ export default async (page, panel) => {
       if (target.entity_id === 'weather.off') throw {code: 'home_assistant_error'};
       return {response: {[target.entity_id]: {forecast: [1]}}};
     };
-    // The names of the services do not always come, and the question is asked all the same.
-    hass.loadBackendTranslation = () => Promise.reject({code: 3});
     add('weather.mute', 'sunny');
     add('weather.home', 'sunny'); add('script.unknown', 'off');
     const all = make({l: ['light.gone', 'light.a', 'light.c'], b: 'cover.blind', g: 'cover.gate', w: 'weather.home', m: 'weather.mute', s: 'script.unknown'}, run(`api.call('s', 'turn_on'); api.call('l', 'turn_off', {}, 'all'); api.call('b', 'open_cover'); api.call('g', 'open_cover');
@@ -62,10 +61,11 @@ export default async (page, panel) => {
     add('lock.odd', 'locked', {code_format: '^\\d{4}$', friendly_name: 'Lock C'});
     const heard = count => new Promise(done => { const timer = setInterval(() => { if (codes.length >= count) { clearInterval(timer); done(); } }, 20); setTimeout(done, 8000); });
     make({a: 'lock.a'}, run(`api.call('a', 'unlock');`));
+    finger(make({a: 'lock.a'}, run(`api.call('a', 'unlock');`)));
     await heard(2);
-    make({b: 'lock.known'}, run(`api.call('b', 'unlock');`));
+    finger(make({b: 'lock.known'}, run(`api.call('b', 'unlock');`)));
     await heard(3);
-    make({c: 'lock.odd'}, run(`api.call('c', 'unlock');`));
+    finger(make({c: 'lock.odd'}, run(`api.call('c', 'unlock');`)));
     await heard(5);
     add('binary_sensor.co', 'on', {device_class: 'carbon_monoxide'}); add('binary_sensor.cell', 'on', {device_class: 'battery'}); add('sensor.cell', '80', {device_class: 'battery'});
     const alerts = make({watch: ['sensor.cell', 'binary_sensor.cell', 'binary_sensor.co']}, data.builtin.alerts.replace('const room =', "parent.postMessage({type: 'said', text: found.map(item => item.id).join()}, '*'); const room ="));
@@ -124,11 +124,11 @@ export default async (page, panel) => {
     const stuck = make({l: 'light.stuck'}, `let n = 0; pult.module({slots: {l: {}}, setup(root, api) { return ctx => { parent.postMessage({type: 'said', text: ++n}, '*'); if (n === 1) api.call('l', 'turn_on'); }; }});`);
     add('alarm_control_panel.home', 'armed_away', {code_format: 'number', code_arm_required: false, friendly_name: 'Lock alarm'});
     hass.loadBackendTranslation = async () => key => (key.endsWith('alarm_disarm.name') ? 'Снять с охраны' : '');
-    const sure = [];
     add('weather.off', 'unavailable');
-    const confirmed = window.confirm;
-    window.confirm = text => { if (text.startsWith('Lock alarm')) sure.push(text); return confirmed(text); };
-    make({h: 'alarm_control_panel.home'}, run(`for (const what of ['alarm_disarm', 'alarm_disarm', 'alarm_arm_home']) api.call('h', what);`));
+    finger(make({h: 'alarm_control_panel.home'}, run(`for (const what of ['alarm_disarm', 'alarm_disarm', 'alarm_arm_home']) api.call('h', what);`)), true);
+    // The names of the services do not always come, and the question is asked all the same.
+    add('light.no', 'off', {friendly_name: 'No'}); add('light.yes', 'off', {friendly_name: 'Yes'});
+    for (const id of ['light.no', 'light.yes']) finger(make({l: id}, run(`api.call('l', 'turn_on');`)), true);
     await heard(9);
     add('script.harmless', 'off'); add('scene.night', 'unknown'); add('camera.yard', 'idle'); add('media_player.hall', 'idle');
     hass.services = {...hass.services, script: {...hass.services.script, open_gate: {fields: {}}}};
@@ -155,7 +155,7 @@ export default async (page, panel) => {
     window.confirm = confirm;
     window.prompt = prompt;
     const result = {
-      answered, all: all.said, asked, codes, rings, alerts: alerts.said[0], doors, warm, looks: JSON.parse(looks.said[0] || '[]'), asks, more, stuck: stuck.said, sure, gone: gone.failed,
+      answered, all: all.said, asked, codes, rings, alerts: alerts.said[0], doors, warm, looks: JSON.parse(looks.said[0] || '[]'), asks, more, stuck: stuck.said, gone: gone.failed,
       calls, direct: direct.said, nested: nested.map(widget => widget.said.join()), lamp: lamp.failed,
       numbers: ['when', 'ip', 'empty', 'number'].map(id => lamp.entity(`sensor.${id}`).num),
     };
@@ -215,17 +215,18 @@ export default async (page, panel) => {
   ok('and listens once', back.listeners === 1, back);
   ok('a command goes to the entity that was touched', seen.calls.some(call => call.join() === 'toggle,light.a') && !seen.calls.some(call => call[1] === 'light.gone'), seen.calls);
   ok('one command goes to the whole list', seen.calls.some(call => call.join() === 'turn_off,light.a,light.c'), seen.calls);
-  ok('a blind moves at once, a gate asks', seen.calls.some(call => call[1] === 'cover.blind') && !seen.calls.some(call => call[1] === 'cover.gate') && seen.asked.length === 4 && seen.asked.includes('cover.gate: open cover. Выполнить?'), seen.asked);
-  ok('a script nobody can vouch for asks too', seen.asked.some(text => text.startsWith('script.unknown')) && !seen.calls.some(call => call[1] === 'script.unknown'), seen.asked);
+  ok('a blind moves by a widget itself, a gate only under a finger', seen.calls.some(call => call[1] === 'cover.blind') && !seen.calls.some(call => call[1] === 'cover.gate'), seen.calls);
+  ok('so does a script nobody can vouch for', !seen.calls.some(call => call[1] === 'script.unknown'), seen.calls);
   ok('a widget starts no other script, writes no picture and fills in no template', !seen.calls.some(([, id]) => ['script.harmless', 'camera.yard'].includes(id)) && !seen.calls.some(call => call.join() === 'turn_on,light.c'), seen.calls);
-  ok('a scene asks when nobody can vouch for it', seen.asked.some(text => text.startsWith('scene.night')) && !seen.calls.some(([, id]) => id === 'scene.night'), seen.asked);
+  ok('and a scene', !seen.calls.some(([, id]) => id === 'scene.night'), seen.calls);
   ok('an address in a command is one from the layout', seen.calls.filter(([, id]) => id === 'media_player.hall').length === 1, seen.calls);
   ok('a link in a to-do list is just a text', seen.calls.some(call => call.join() === 'add_item,todo.shop'), seen.calls);
   ok('a module gets a forecast and states, and no more', seen.all.join() === '[{"forecast":[1]},null,[[1000,"on"]],null]', seen.all);
   ok('up and down on a plain lamp are on and off', seen.calls.filter(call => call[1] === 'light.plain').map(call => call[0]).join() === 'turn_on,turn_off', seen);
   ok('a lock asks for its code unless Home Assistant has one', seen.codes.slice(0, 5).join() === 'asked,lock.a 1234,lock.known undefined,asked,lock.odd 1234', seen.codes);
   ok('an alarm is not touched without the code, and arming asks for none', seen.codes.slice(5).sort().join() === 'alarm_arm_home undefined,alarm_disarm 4321,asked,asked', seen.codes);
-  ok('and the question names the action', seen.sure[0] === 'Lock alarm: Снять с охраны. Выполнить?' && seen.sure.at(-1) === 'Lock alarm: alarm arm home. Выполнить?', seen.sure);
+  ok('only a widget that is told to asks, and names the action', seen.asked.slice().sort().join('|') === ['Lock alarm: alarm arm home', 'Lock alarm: Снять с охраны', 'Lock alarm: Снять с охраны', 'No: turn on', 'Yes: turn on'].map(text => text + '. Выполнить?').sort().join('|'), seen.asked);
+  ok('No is no, and Yes is yes', !seen.calls.some(call => call[1] === 'light.no') && seen.calls.some(call => call[1] === 'light.yes'), seen.calls);
   ok('a sensor that is lost for a moment changes nothing on the screen', seen.doors.join() === 'true,true,true,true,false,true,true,false', seen.doors);
   ok('a condition on a number', seen.warm.join() === 'false,true,false,true,false,false', seen.warm);
   const [heat, power, beyond, broken, weeks, days, none, shot, old, far, sky, scene] = seen.looks;

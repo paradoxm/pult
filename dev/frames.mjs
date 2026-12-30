@@ -123,7 +123,7 @@ export default async (page, panel) => {
     hass.callService = async (domain, service, data, target) => { act(domain, service, data, target); if (domain === 'alarm_control_panel') codes.push(`${service} ${data.code}`); if (target.entity_id === 'light.stuck') throw new Error('no answer'); };
     const stuck = make({l: 'light.stuck'}, `let n = 0; pult.module({slots: {l: {}}, setup(root, api) { return ctx => { parent.postMessage({type: 'said', text: ++n}, '*'); if (n === 1) api.call('l', 'turn_on'); }; }});`);
     add('alarm_control_panel.home', 'armed_away', {code_format: 'number', code_arm_required: false, friendly_name: 'Lock alarm'});
-    hass.loadBackendTranslation = async () => key => (key.endsWith('alarm_disarm.name') ? 'Снять с охраны' : '');
+    hass.loadBackendTranslation = async (kind, domain) => domain === 'light' ? Promise.reject({code: 3}) : key => (key.endsWith('alarm_disarm.name') ? 'Снять с охраны' : '');
     add('weather.off', 'unavailable');
     finger(make({h: 'alarm_control_panel.home'}, run(`for (const what of ['alarm_disarm', 'alarm_disarm', 'alarm_arm_home']) api.call('h', what);`)), true);
     // The names of the services do not always come, and the question is asked all the same.

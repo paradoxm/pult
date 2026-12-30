@@ -93,7 +93,9 @@ export default async (page, panel) => {
       panel.holds.call({hass: {states: {'sensor.t': {state}}}, held: new Map()}, 'k', {entity: 'sensor.t', ...rule}));
 
     const real = panel.hass, picture = Object.values(real.states).find(state => state.attributes.entity_picture?.startsWith('/api/camera_proxy/'));
-    states[picture.entity_id] = picture;
+    states[picture.entity_id] = {...picture, attributes: {...picture.attributes, entity_picture: picture.attributes.entity_picture.replace(/token=.*/, 'token=old')}};
+    const answered = [];
+    hass.fetchWithAuth = async (...what) => { const answer = await real.fetchWithAuth(...what); answered.push(answer.status); return answer; };
     add('camera.gone', 'idle', {entity_picture: '/api/camera_proxy/camera.gone?token=old'});
     add('person.far', 'home', {entity_picture: 'https://example.com/me.png'});
     add('climate.room', 'heat', {current_temperature: 21}); add('sensor.power', '5'); add('scene.evening', 'unknown');
@@ -133,7 +135,7 @@ export default async (page, panel) => {
     make({s: 'script.harmless', n: 'scene.night', c: 'camera.yard', m: 'media_player.hall', l: 'light.c', w: 'weather.home'}, run(`
       api.call('s', 'open_gate'); api.call('n', 'turn_on'); api.call('c', 'snapshot', {filename: '/config/www/a.jpg'}); api.call('l', 'turn_on', {effect: '{{ states("sensor.ip") }}'});
       for (const from of ['http://radio.example/live', 'http://evil.example/?on', 'http:/evil.example', 'https:evil.example']) api.call('m', 'play_media', {media_content_type: 'music', media_content_id: from});
-      api.call('m', 'join', {group_members: ['sensor.ip']});
+      for (const one of ['sensor.ip', 'Sensor.IP', ' sensor.ip']) api.call('m', 'join', {group_members: [one]});
       api.ask('w', 'get_forecasts', {type: '{{ 1 }}'}).then(answer => say(answer));`), {radio: 'http://radio.example/live'});
     add('todo.shop', '1');
     make({t: 'todo.shop'}, run(`api.call('t', 'add_item', {item: 'https://shop.example/milk'});`));
@@ -153,7 +155,7 @@ export default async (page, panel) => {
     window.confirm = confirm;
     window.prompt = prompt;
     const result = {
-      all: all.said, asked, codes, rings, alerts: alerts.said[0], doors, warm, looks: JSON.parse(looks.said[0] || '[]'), asks, more, stuck: stuck.said, sure, gone: gone.failed,
+      answered, all: all.said, asked, codes, rings, alerts: alerts.said[0], doors, warm, looks: JSON.parse(looks.said[0] || '[]'), asks, more, stuck: stuck.said, sure, gone: gone.failed,
       calls, direct: direct.said, nested: nested.map(widget => widget.said.join()), lamp: lamp.failed,
       numbers: ['when', 'ip', 'empty', 'number'].map(id => lamp.entity(`sensor.${id}`).num),
     };
@@ -233,6 +235,7 @@ export default async (page, panel) => {
   ok('what cannot be answered is empty', [beyond, broken, none].every(answer => answer?.length === 0) && sky === null, [beyond, broken, none, sky]);
   ok('statistics by the week, and by the day when the period is unknown', weeks?.[0].change === 2 && weeks[0].at === 1000 && days?.length === 1 && seen.asks.filter(ask => ask.period).map(ask => ask.period).join() === 'week,day', weeks);
   ok('a module gets a picture of the home as data, and none from outside', shot === 'data:image/jpeg;base64' && old === null && far === null, [shot, old, far]);
+  ok('a picture is asked for by the login: an old key or a camera that is not there yet is no wrong password', seen.answered.sort().join() === '200,404', seen.answered);
   ok('a scene nobody used yet is not broken', scene === true, scene);
   ok('the details open only for an entity of the widget', seen.more.join() === 'light.c', seen.more);
   ok('a module that has gone mad is held back', seen.calls.filter(call => call[1] === 'switch.pump').length === 20, seen.calls.length);

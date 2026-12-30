@@ -22,7 +22,7 @@ const WORDS = {
     mend: (name, id, error) => `The module “${name}” (widget ${id}) does not work: ${error}. Fix it.`,
     gone: 'The file of this widget is missing', fled: 'It tried to open another page', nowhere: id => `There is no page or window “${id}”`,
     lost: 'No connection to Home Assistant', reload: 'Reload the page', former: 'Put back the version before',
-    home: {when: 'When', cond: 'If', does: 'Does', holds: {true: 'now yes', false: 'now no'}, run: '▶ Do it now', listen: 'Try it', quiet: 'Trying: turn off', touch: 'Touch a button of the widget: it works for real', silent: who => `The command is sent, no answer: ${who}`,
+    home: {when: 'When', cond: 'If', does: 'Does', vars: 'With', asleep: 'It is turned off in Home Assistant and stays off when you keep it', holds: {true: 'now yes', false: 'now no'}, run: '▶ Do it now', listen: 'Try it', quiet: 'Trying: turn off', touch: 'Touch a button of the widget: it works for real', silent: who => `The command is sent, no answer: ${who}`,
       sent: 'Sent, no way to check', asked: 'Sent, waiting for the device', already: 'It was so already, no way to check', ok: 'Confirmed by the device', skipped: 'Not done', going: 'at work', held: 'Did not go on: a condition is false', gone: 'Will be removed', changed: 'was', fresh: 'new', whole: 'Done', part: 'Not all of it', stopped: 'Stopped', halted: 'Ended early', waits: 'Trying: make it happen, or press “Do it now”', off: 'The old one is off while you try', sec: 's'},
     errors: {
       absent: 'AI Agent is not connected. Install the add-on, or enter its address in the settings of the Pult integration',
@@ -39,8 +39,8 @@ const WORDS = {
       unsaved: 'Could not save. Check that Home Assistant has free disk space; the details are in its log',
       unreadable: 'The files in config/pult may be damaged. Put back the version before, or restore this folder from a backup',
       nothing: 'There is no earlier version', gone: 'This is not proposed any more',
-      newer: 'You changed this automation after the AI had read it. Put the proposal back and ask again',
-      home: text => `The automations are not saved: ${text}`, untried: text => `It could not be tried: ${text}`,
+      running: 'A script of this proposal is still at work. Wait for its end or press Stop, then keep it', newer: 'You changed this automation after the AI had read it. Put the proposal back and ask again',
+      home: text => `The automations are not saved: ${text}`, starting: 'Home Assistant is still starting, and automations hear nothing before that. Try in a minute', untried: text => `It could not be tried: ${text}`,
       invalid: text => `Such a dashboard cannot be saved: ${text}`,
       busy: 'The AI is changing the dashboard. Go on when it is done',
       decide: 'First decide whether to keep the proposed change',
@@ -59,7 +59,7 @@ const WORDS = {
     mend: (name, id, error) => `Модуль «${name}» (виджет ${id}) не работает: ${error}. Почини его.`,
     gone: 'Нет файла этого виджета', fled: 'Он пытался открыть другую страницу', nowhere: id => `Нет страницы или окна «${id}»`,
     lost: 'Нет связи с Home Assistant', reload: 'Обновите страницу', former: 'Вернуть прежнюю версию',
-    home: {when: 'Когда', cond: 'Если', does: 'Сделает', holds: {true: 'сейчас да', false: 'сейчас нет'}, run: '▶ Выполнить сейчас', listen: 'Попробовать', quiet: 'Пробуем: выключить', touch: 'Нажмите кнопку на виджете: всё сработает по-настоящему', silent: who => `Команда отправлена, ответа нет: ${who}`,
+    home: {when: 'Когда', cond: 'Если', does: 'Сделает', vars: 'Где', asleep: 'Сейчас выключена в Home Assistant и останется выключенной, если оставить', holds: {true: 'сейчас да', false: 'сейчас нет'}, run: '▶ Выполнить сейчас', listen: 'Попробовать', quiet: 'Пробуем: выключить', touch: 'Нажмите кнопку на виджете: всё сработает по-настоящему', silent: who => `Команда отправлена, ответа нет: ${who}`,
       sent: 'Отправлено, проверить нельзя', asked: 'Отправлено, ждём ответа устройства', already: 'Уже было так, проверить нельзя', ok: 'Устройство подтвердило', skipped: 'Не выполнено', going: 'выполняется', held: 'Дальше не пошла: условие не выполнено', gone: 'Будет удалена', changed: 'была', fresh: 'новое', whole: 'Выполнено', part: 'Выполнено не всё', stopped: 'Остановлено', halted: 'Закончено раньше', waits: 'Пробуем: вызовите событие или нажмите «Выполнить сейчас»', off: 'Пока пробуете, старая выключена', sec: 'с'},
     errors: {
       absent: 'AI Agent не подключён. Установите аддон или укажите его адрес в настройках интеграции «Пульт»',
@@ -76,8 +76,8 @@ const WORDS = {
       unsaved: 'Не удалось сохранить. Проверьте, есть ли место на диске Home Assistant; подробности в его журнале',
       unreadable: 'Возможно, повреждены файлы в папке config/pult. Верните прежнюю версию или восстановите эту папку из резервной копии',
       nothing: 'Прежних версий нет', gone: 'Это уже не предложено',
-      newer: 'Вы изменили эту автоматизацию после того, как ИИ её прочитал. Нажмите «Вернуть» и попросите ещё раз',
-      home: text => `Автоматизации не сохранены: ${text}`, untried: text => `Попробовать не удалось: ${text}`,
+      running: 'Скрипт из этого предложения ещё работает. Дождитесь конца или нажмите «Стоп», потом оставьте', newer: 'Вы изменили эту автоматизацию после того, как ИИ её прочитал. Нажмите «Вернуть» и попросите ещё раз',
+      home: text => `Автоматизации не сохранены: ${text}`, starting: 'Home Assistant ещё запускается, до этого автоматизации не слышат событий. Попробуйте через минуту', untried: text => `Попробовать не удалось: ${text}`,
       invalid: text => `Такой дашборд нельзя сохранить: ${text}`,
       busy: 'ИИ сейчас меняет дашборд. Продолжите, когда он закончит',
       decide: 'Сначала решите, оставить ли предложенное изменение',
@@ -389,8 +389,8 @@ class Widget {
     const player = mine.some(id => id.startsWith('media_player.'));
     for (const one of texts) {
       if (one && typeof one === 'object') texts.push(...Object.keys(one), ...Object.values(one));
-      else if (typeof one === 'string' && (/{[{%#]/.test(one) || player && ADDRESS.test(one) && !known.includes(JSON.stringify(one))
-        || this.panel.hass.states[one] && !mine.includes(one))) return false;
+      else if (typeof one === 'string' && one.split(',').map(it => it.trim().toLowerCase()).some(it => this.panel.hass.states[it] && !mine.includes(it))) return false;
+      else if (typeof one === 'string' && (/{[{%#]/.test(one) || player && ADDRESS.test(one) && !known.includes(JSON.stringify(one)))) return false;
     }
     return true;
   }
@@ -420,7 +420,11 @@ class Widget {
   async image({slot, index}) {
     const path = this.panel.hass.states[this.bound(slot, index)]?.attributes.entity_picture;
     if (!path?.startsWith('/api/')) return null;
-    const answer = await fetch(path, {cache: 'no-store'});
+    // By the login and not by the key in the address: while Home Assistant starts it knows no cameras yet, takes
+    // the key for a wrong password, and after a few such pictures shuts the door to the whole address.
+    const url = new URL(path, location.origin);
+    url.searchParams.delete('token');
+    const answer = await this.panel.hass.fetchWithAuth(url.pathname + url.search, {cache: 'no-store'});
     if (!answer.ok) return null;
     const full = await createImageBitmap(await answer.blob());
     const size = Math.min(1, 1280 / full.width);
@@ -695,8 +699,11 @@ class PultPanel extends HTMLElement {
           return node;
         }));
       }
+      const known = {...config.trigger_variables, ...config.variables};
+      row(w.vars, Object.entries(known).map(([name, value]) => line({text: `${name}: ${this.hass.states[value]?.attributes.friendly_name || (typeof value === 'string' ? value : JSON.stringify(value))}`})));
       row(w.does, parts(config).map(it => line(tell.action(it))));
       const touched = kind === 'scripts' && bound.includes(`"script.${key}"`);
+      if (old && kind === 'automations' && !listening && Object.values(this.hass.states).some(({state, attributes}) => attributes.id === key && state === 'off')) rows.append(el('dt'), el('dd', {textContent: w.asleep}));
       return el('div', {className: 'house'}, head, rows, touched ? el('small', {textContent: w.touch})
         : el('button', {className: 'stop', textContent: w.run, onclick: () => this.attempt('run', `${kind}/${key}`)}));
     });

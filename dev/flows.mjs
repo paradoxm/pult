@@ -97,6 +97,32 @@ export default async (page, panel) => {
   let data = await get();
   ok('a request becomes a proposal', !!data.proposal && !ids(data.current).includes('moon'), data.error);
   await page.screenshot({path: '/tmp/f2.png'});
+  const spots = () => panel.evaluate(node => node.widgets.map(({node: it}) => { const {x, y, width, height} = it.getBoundingClientRect(); return [x, y, width, height].join(); }).join(' '));
+  const marked = await spots();
+  await panel.evaluate(node => node.widgets.forEach(({node: it}) => it.classList.remove('proposed')));
+  ok('the mark of a change moves nothing', marked === await spots(), marked);
+  ok('and covers nothing: it is in the gap around', await panel.evaluate(node => {
+    const [it] = node.widgets.filter(widget => widget.proposed).map(widget => widget.node);
+    it.classList.add('proposed');
+    const mark = getComputedStyle(it, '::after');
+    return ['top', 'right', 'bottom', 'left'].every(side => parseFloat(mark[side]) + parseFloat(mark.borderTopWidth) <= 0) && mark.backgroundImage === 'none' && mark.pointerEvents === 'none';
+  }));
+  await panel.evaluate(node => node.widgets.forEach(({node: it, proposed}) => it.classList.toggle('proposed', proposed)));
+  ok('what is in view already is not scrolled to', await panel.evaluate(async node => {
+    const main = node.shadowRoot.querySelector('main'), first = node.widgets.find(({node: it}) => it.parentNode === main).node, last = node.widgets.filter(({node: it}) => it.parentNode === main).at(-1).node;
+    const rest = node.shadowRoot.querySelector('section').hidden;
+    node.shadowRoot.querySelector('section').hidden = true;
+    main.scrollTop = 0;
+    node.stage.style.maxHeight = `${first.getBoundingClientRect().bottom - node.stage.getBoundingClientRect().top + 5}px`;
+    node.reveal(first);
+    const calm = main.scrollTop;
+    node.reveal(last);
+    const far = main.scrollTop;
+    node.stage.style.maxHeight = '';
+    main.scrollTop = 0;
+    node.shadowRoot.querySelector('section').hidden = rest;
+    return calm === 0 && far > 0;
+  }));
   await panel.locator('[data-id=w3] > iframe').click({timeout: 4000, position: {x: 120, y: 250}});
   await page.waitForTimeout(600);
   ok('while a change waits, the other widgets still work', (await state(bound)).state === 'off');
@@ -205,10 +231,10 @@ export default async (page, panel) => {
       const touch = label => panel.shadowRoot.querySelector(`[data-id=w3] .cover [aria-label="${label}"]`).click();
       const before = await size();
       for (let step = 0; step < 3; step++) { touch('Выше'); if (pause) await nap(pause); }
-      await nap(1000);
+      await panel.saving;
       const after = await size();
       for (let step = 0; step < 3; step++) { touch('Ниже'); if (pause) await nap(pause); }
-      await nap(1000);
+      await panel.saving;
       return [before, after === before + 3 ? await size() : after];
     }, pause);
     ok(`quick touches all count, ${pause} ms apart`, before === after, `${before} ${after}`);

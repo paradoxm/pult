@@ -26,12 +26,12 @@ main > .stop { margin-top: 12px; padding: 0 20px; border: 1px solid; border-radi
 .window header { display: flex; align-items: center; justify-content: space-between; padding: 4px 4px 0 18px; font-size: 18px; }
 .window .grid { padding: 8px 18px 18px; min-height: 0; }
 iframe { width: 100%; height: 100%; border: 0; border-radius: var(--radius, 0); display: block; color-scheme: dark; }
-.proposed::after { content: ''; position: absolute; inset: 0; pointer-events: none; border-bottom: 2px solid var(--ai); background: linear-gradient(transparent 40%, color-mix(in srgb, var(--ai) 16%, transparent)); }
+/* In the gap around the widget: nothing is moved and nothing of it is covered. */
+.proposed::after { content: ''; position: absolute; inset: calc(1px - min(var(--gap), 12px) / 2); pointer-events: none; border: 1px solid color-mix(in srgb, var(--ai) 70%, transparent); border-radius: max(10px, var(--radius, 0px)); }
 .behind { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; pointer-events: none; }
 .behind > * { display: block; width: 100%; height: 100%; }
 .widget > iframe, .widget > .broken { position: relative; }
 .stage > .behind + main { position: relative; }
-.tag { position: absolute; bottom: -9px; right: 0; padding-left: 8px; background: var(--bg); color: var(--ai); font-size: 14px; line-height: 18px; pointer-events: none; z-index: 1; }
 .broken { height: 100%; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; overflow: hidden; border-left: 3px solid var(--alarm); padding-left: 12px; }
 .broken small { color: var(--dim); font-size: 14px; }
 .broken button { color: var(--ai); padding: 0; }

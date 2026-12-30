@@ -231,10 +231,10 @@ export default async (page, panel) => {
       const touch = label => panel.shadowRoot.querySelector(`[data-id=w3] .cover [aria-label="${label}"]`).click();
       const before = await size();
       for (let step = 0; step < 3; step++) { touch('Выше'); if (pause) await nap(pause); }
-      await nap(1000);
+      await panel.saving;
       const after = await size();
       for (let step = 0; step < 3; step++) { touch('Ниже'); if (pause) await nap(pause); }
-      await nap(1000);
+      await panel.saving;
       return [before, after === before + 3 ? await size() : after];
     }, pause);
     ok(`quick touches all count, ${pause} ms apart`, before === after, `${before} ${after}`);

@@ -3,6 +3,7 @@
 import asyncio
 import json
 import sys
+import tempfile
 import time
 from pathlib import Path
 from types import SimpleNamespace as Fake
@@ -12,8 +13,9 @@ sys.path.insert(0, "/config")
 import aiohttp  # noqa: E402
 from aiohasupervisor import SupervisorError  # noqa: E402
 from aiohttp import web  # noqa: E402
+from homeassistant.util.file import WriteError  # noqa: E402
 
-from custom_components.pult import Pult, addon, agent, config_flow  # noqa: E402
+from custom_components.pult import Pult, addon, agent, automate, config_flow  # noqa: E402
 
 
 async def refusal(work) -> tuple[str, str]:
@@ -97,8 +99,43 @@ async def stopped_while_writing() -> None:
     assert task.cancelled() and pult.talk[-1] == {"who": "event", "text": "stop"}
 
 
+async def half_written() -> None:
+    """The files of the person's own automations, when something is wrong with them or with the disk."""
+    with tempfile.TemporaryDirectory() as folder:
+        scripts, automations = Path(folder, "scripts.yaml"), Path(folder, "automations.yaml")
+        scripts.write_text("old:\n  alias: Old\n", "utf-8")
+        automations.write_text("- id: a\n  alias: First\n- id: a\n  alias: Second\n- alias: No id\n", "utf-8")
+        hass = Fake(
+            config=Fake(config_dir=folder),
+            async_add_executor_job=lambda job, *more: asyncio.get_running_loop().run_in_executor(None, job, *more),
+        )
+        before = scripts.read_text("utf-8")
+        change = {"scripts": {"old": {"alias": "New"}}, "automations": {"a": {"alias": "Mine"}}}
+        real, full = automate.write_utf8_file_atomic, [True]
+
+        def write(path, text):
+            if path == str(automations) and full:
+                full.pop()
+                raise WriteError("no space left")
+            real(path, text)
+
+        with patch.object(automate, "_settle", AsyncMock(return_value=[])):
+            with patch.object(automate, "write_utf8_file_atomic", write):
+                try:
+                    await automate.apply(hass, change)
+                    raise AssertionError("it must say that nothing is saved")
+                except WriteError:
+                    pass
+            assert scripts.read_text("utf-8") == before, "one file must not stay changed without the other"
+            back = await automate.apply(hass, change)
+            assert [item["alias"] for item in automate.load_yaml(str(automations))] == ["Mine", "Second", "No id"]
+            await automate.apply(hass, back)
+            assert [item["alias"] for item in automate.load_yaml(str(automations))] == ["First", "Second", "No id"]
+
+
 async def main() -> None:
     await other_end()
+    await half_written()
     await stopped_while_writing()
     hass = Fake(config=Fake(components={"hassio"}, path=lambda name: "/tmp/" + name), data={})
     client = Fake(addons=Fake(list=AsyncMock(), addon_info=AsyncMock()))

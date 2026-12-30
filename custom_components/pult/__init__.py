@@ -332,8 +332,7 @@ class Pult:
                 f"{veil.mask(str(err))}. Correct it."
             )
             said, more = await agent.change(again, guide, tried, dict(self.pictures), progress)
-            written = {**written, **more}
-            made = await accept(written)
+            made = await accept({**written, **more})
         # As the first proposal found them: whatever the person changes meanwhile, Keep is not to lose it.
         found = {
             kind: {key: note.get("home", {}).get(kind, {}).get(key, now[kind].get(key)) for key in made["home"][kind]}
@@ -502,7 +501,7 @@ async def ws_decide(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -
 
     run = hass.async_add_executor_job
 
-    async def decide() -> bool | None:
+    async def decide() -> bool:
         if msg["what"] == "undo":
             try:
                 now = await run(pult.files.load)
@@ -510,6 +509,7 @@ async def ws_decide(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -
                 # An undo is also the way out of a damaged dashboard.
                 now = None
             if not (undone := await run(pult.files.undo)):
+                connection.send_error(msg["id"], "nothing", "There is no earlier version")
                 return False
             if house := undone.get("home"):
                 try:
@@ -529,7 +529,7 @@ async def ws_decide(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -
                 there = await run(automate.read, hass.config.config_dir)
                 if any(there[kind].get(key) != found[kind].get(key) for kind in automate.KINDS for key in house[kind]):
                     connection.send_error(msg["id"], "newer", "An automation was changed after this was proposed")
-                    return None
+                    return False
                 await automate.check(hass, house, there)
                 # First the old ones as they were: an undo brings them back in the state they leave in.
                 await pult.trial.quiet()
@@ -561,10 +561,7 @@ async def ws_decide(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -
     except (OSError, ValueError) as err:
         _unsaved(connection, msg, err)
         return
-    if done is None:
-        return
     if not done:
-        connection.send_error(msg["id"], "nothing", "There is no earlier version")
         return
     pult.talk.append({"who": "event", "text": msg["what"]})
     await pult.remember()

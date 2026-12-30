@@ -132,12 +132,12 @@ class Veil:
 
 def read(folder: str) -> House:
     """What the editor of Home Assistant can change. The rest of the configuration is not ours to touch."""
-    found = nothing()
+    found: House = {}
     for kind, (_, name) in KINDS.items():
         path = Path(folder) / name
         data = (load_yaml(str(path)) if path.is_file() else None) or {}
         if isinstance(data, list):
-            data = {str(item["id"]): {k: v for k, v in item.items() if k != "id"} for item in data if isinstance(item, dict) and "id" in item}
+            data = {str(item["id"]): {k: v for k, v in item.items() if k != "id"} for item in reversed(data) if isinstance(item, dict) and "id" in item}
         found[kind] = json.loads(json.dumps(data, default=str))
     return found
 
@@ -152,13 +152,15 @@ def _write(folder: str, change: House) -> None:
             data = {**(data or {}), **change[kind]}
             data = {key: config for key, config in data.items() if config is not None}
         else:
-            left = dict(change[kind])
-            data = [
-                item if (key := str(item.get("id"))) not in change[kind] else {**left.pop(key), "id": item["id"]}
-                for item in data or []
-                if change[kind].get(str(item.get("id")), item) is not None
-            ]
-            data += [{**config, "id": key} for key, config in left.items() if config is not None]
+            left, items = dict(change[kind]), []
+            for item in data or []:
+                # Of two with one id Home Assistant takes the first, and so does this.
+                key = str(item.get("id"))
+                if key not in left:
+                    items.append(item)
+                elif (config := left.pop(key)) is not None:
+                    items.append({**config, "id": item["id"]})
+            data = items + [{**config, "id": key} for key, config in left.items() if config is not None]
         write_utf8_file_atomic(str(path), dump(data))
 
 
@@ -189,11 +191,14 @@ async def apply(hass: HomeAssistant, change: House, expected: House | None = Non
     if expected:
         change = {kind: {key: config for key, config in change[kind].items() if before[kind].get(key) == expected[kind].get(key)} for kind in KINDS}
     back = {kind: {key: before[kind].get(key) for key in change[kind]} for kind in KINDS}
-    await hass.async_add_executor_job(_write, folder, change)
-    if missing := await _settle(hass, change):
+    try:
+        await hass.async_add_executor_job(_write, folder, change)
+        if missing := await _settle(hass, change):
+            raise HomeAssistantError(f"Home Assistant does not read its automations or scripts: {', '.join(missing)} did not appear")
+    except Exception:
         await hass.async_add_executor_job(_write, folder, back)
         await _settle(hass, back)
-        raise HomeAssistantError(f"Home Assistant does not read its automations or scripts: {', '.join(missing)} did not appear")
+        raise
     return back
 
 
@@ -342,9 +347,9 @@ class Trial:
         except Exception as err:  # noqa: BLE001 - an action may fail in any way, and the person is to see how
             _LOGGER.info("A step of %s failed: %s", run["name"], err)
             if steps:
-                broken = [step for step in steps if step["state"] != "wait"][-1:] or steps[:1]
-                broken[0].pop("since", None)
-                broken[0].update(state="failed", why=str(err) or type(err).__name__)
+                broken = next((step for step in reversed(steps) if step["state"] != "wait"), steps[0])
+                broken.pop("since", None)
+                broken.update(state="failed", why=str(err) or type(err).__name__)
         finally:
             off()
             self._going.pop(of, None)
@@ -367,13 +372,13 @@ class Trial:
 
     def _wanted(self, action: Any) -> tuple[set[str], Any] | None:
         """The entities of an action and the state they should come to, where that can be known."""
-        service = str(action.get("action") or action.get("service") or "") if isinstance(action, dict) else ""
-        wanted = OUTCOME.get(service.partition(".")[2])
-        entities = {
-            entity_id
-            for entity_id in _entities({key: action.get(key) for key in ("target", "data", "entity_id")} if wanted else None)
-            if entity_id.split(".")[0] not in SPEECHLESS
-        }
+        if not isinstance(action, dict):
+            return None
+        service = str(action.get("action") or action.get("service") or "")
+        if not (wanted := OUTCOME.get(service.partition(".")[2])):
+            return None
+        named = _entities({key: action.get(key) for key in ("target", "data", "entity_id")})
+        entities = {entity_id for entity_id in named if entity_id.split(".")[0] not in SPEECHLESS}
         return (entities, wanted) if entities else None
 
     async def _watch(self, step: dict[str, Any], wanted: tuple[set[str], Any]) -> None:

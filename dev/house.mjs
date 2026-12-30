@@ -20,7 +20,8 @@ export default async (page, panel) => {
     await until(async () => !(await get()).busy);
     await wait(500);
   };
-  const button = name => panel.locator('[data-id=gates] > iframe').contentFrame().getByText(name).click();
+  const gates = panel.locator('[data-id=gates] > iframe').contentFrame();
+  const button = name => gates.getByText(name).click();
   const says = async (name, ...parts) => { const said = await text(); ok(name, parts.every(part => said.includes(part)), said); };
 
   await ask('gates');
@@ -43,7 +44,7 @@ export default async (page, panel) => {
   await says('Stop is there and stops', 'Остановлено', '– Закрыть: Garage Door Не выполнено');
   ok('and the gates stay as they are', await state('cover.garage_door') === 'open');
   await button('Открыть ворота');
-  await until(async () => (await panel.locator('[data-id=gates] > iframe').contentFrame().locator('button').first().innerText()).endsWith('…'));
+  await until(async () => (await gates.locator('button').first().innerText()).endsWith('…'));
   await button('Открыть ворота');
   ok('the button of a widget stops it too', await until(async () => { const [run] = (await get()).runs.slice(-1); return run.stopped && !run.going; }));
   await button('Только калитка');
@@ -95,16 +96,16 @@ export default async (page, panel) => {
     alias: 'Вечер', trigger: [{platform: 'state', entity_id: 'switch.decorative_lights', id: 'lamp'}, {platform: 'webhook', webhook_id: 'evening'}], condition: dark,
     action: [{if: [{condition: 'trigger', id: 'lamp'}], then: {service: 'light.turn_off', target: lamp}, else: [{service: 'light.turn_on', target: lamp}]}, {event: 'evening'}]}}})}`);
   await says('an old and branched one is told whole', 'Decorative Lights: меняется', '"webhook_id": "evening"', 'Если началось с: Decorative Lights: меняется, то Выключить: Bed Light иначе Включить: Bed Light', '"event": "evening"');
-  await panel.locator('[data-id=gates] > iframe').contentFrame().getByText('Вечер').click();
+  await button('Вечер');
   ok('a widget of an automation turns its try on', await until(async () => (await get()).listening));
-  await until(async () => (await panel.locator('[data-id=gates] > iframe').contentFrame().locator('button').innerText()).endsWith('…'));
-  await panel.locator('[data-id=gates] > iframe').contentFrame().getByText('Вечер').click();
+  await until(async () => (await gates.locator('button').innerText()).endsWith('…'));
+  await button('Вечер');
   ok('and off', await until(async () => !(await get()).listening));
   await press('Вернуть');
 
   await ask(`with a button, exactly ${JSON.stringify({scripts: {only_if: {alias: 'Если темно', sequence: [{delay: 1}, {condition: 'state', entity_id: 'switch.ac', state: 'on'}, {action: 'light.turn_on', target: lamp}]}}})}`);
   await call('switch.turn_off', 'switch.ac');
-  await panel.locator('[data-id=gates] > iframe').contentFrame().getByText('Если темно').click();
+  await button('Если темно');
   await until(async () => (await text()).includes('Закончено раньше'));
   await says('a script that ended at its condition is not called done', 'Закончено раньше', '✓ Подождать 1 с 1 с – Дальше, только если AC: Включено Не выполнено', '– Включить: Bed Light Не выполнено');
   await press('Вернуть');
@@ -112,10 +113,9 @@ export default async (page, panel) => {
   await says('one made from a blueprint shows what it is made from', 'Свет в коридоре новое', 'homeassistant/motion_light.yaml', 'light.bed_light');
   await press('Вернуть');
 
-  const told = lang => page.evaluate(async lang => {
+  const told = lang => panel.evaluate(async (node, lang) => {
     const url = performance.getEntriesByType('resource').map(({name}) => name).find(name => name.includes('/describe.js'));
     const {describe} = await import(url);
-    const node = document.querySelector('home-assistant').shadowRoot.querySelector('home-assistant-main').shadowRoot.querySelector('pult-panel');
     const hass = {...node.hass, areas: {hall: {name: 'Hall'}}, floors: {one: {name: 'First'}}, devices: {d1: {name: 'Box'}, d2: {name: 'x', name_by_user: 'My box'}}};
     const t = describe(hass, lang, undefined, [{trigger: 'state', entity_id: 'sensor.outside_temperature', id: 'rain'}, {trigger: 'time', at: '07:00:00'}]);
     const flat = part => (part.raw ? 'RAW' : [part.text, ...(part.steps || []).map(flat), ...part.others ? [part.other, ...part.others.map(flat)] : []].filter(Boolean).join(' | '));

@@ -31,4 +31,5 @@ proposal together with the dashboard: the user tries it for real, then keeps or 
 - Look up in `in/attributes.json` what an entity can do. Commands to the system itself (shell, restart, add-ons)
   are not allowed.
 - When you are told what happened when the user tried it: `ok` the device confirmed, `silent` it did not answer,
+  `already` it was in that state before the command,
   `sent` there is no way to know, `failed` with the reason in `why`.

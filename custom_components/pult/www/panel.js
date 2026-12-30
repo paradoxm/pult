@@ -23,7 +23,7 @@ const WORDS = {
     gone: 'The file of this widget is missing', left: 'It tried to open another page', nowhere: id => `There is no page or window “${id}”`,
     lost: 'No connection to Home Assistant', reload: 'Reload the page', former: 'Put back the version before',
     home: {when: 'When', cond: 'If', does: 'Does', holds: {true: 'now yes', false: 'now no'}, run: '▶ Do it now', listen: 'Try it', quiet: 'Trying: turn off', touch: 'Touch a button of the widget: it works for real', silent: who => `The command is sent, no answer: ${who}`,
-      sent: 'Sent, no way to check', asked: 'Sent, waiting for the device', ok: 'Confirmed by the device', skipped: 'Not done', going: 'at work', held: 'Did not go on: a condition is false', gone: 'Will be removed', changed: 'was', fresh: 'new', whole: 'Done', part: 'Not all of it', stopped: 'Stopped', halted: 'Ended early', waits: 'Trying: make it happen, or press “Do it now”', off: 'The old one is off while you try', sec: 's'},
+      sent: 'Sent, no way to check', asked: 'Sent, waiting for the device', already: 'It was so already, no way to check', ok: 'Confirmed by the device', skipped: 'Not done', going: 'at work', held: 'Did not go on: a condition is false', gone: 'Will be removed', changed: 'was', fresh: 'new', whole: 'Done', part: 'Not all of it', stopped: 'Stopped', halted: 'Ended early', waits: 'Trying: make it happen, or press “Do it now”', off: 'The old one is off while you try', sec: 's'},
     errors: {
       absent: 'AI Agent is not connected. Install the add-on, or enter its address in the settings of the Pult integration',
       offline: 'AI Agent does not answer. Check that the add-on is running, then ask again',
@@ -48,7 +48,7 @@ const WORDS = {
       off: 'Pult is not running. Wait a minute; if that does not help, turn it on in Settings → Devices & services',
     },
     up: 'Up', down: 'Down', toLeft: 'Left', toRight: 'Right', left: 'Earlier', right: 'Later', narrower: 'Narrower', wider: 'Wider', lower: 'Lower', taller: 'Taller',
-    remove: 'Remove', sure: 'Do it?', code: 'Code', menu: 'Menu', loading: 'Loading…', failed: 'Could not load the dashboard',
+    remove: 'Remove', sure: 'Do it?', sureUndo: 'Undo the last change? It cannot be brought back', stayed: names => `Left as it is, because you have changed it: ${names}`, code: 'Code', menu: 'Menu', loading: 'Loading…', failed: 'Could not load the dashboard',
     decide: 'Keep it?', tight: (name, over) => `“${name}” does not fit: ${over} px are cut off at the bottom`, queued: 'Will be done next', unsent: 'Not sent: no connection to Home Assistant'},
   ru: {ai: 'Агент ИИ', close: 'Закрыть', hello: 'Скажите, что изменить: добавить виджет, переставить, перекрасить, нарисовать новый.',
     events: {keep: 'Оставлено', revert: 'Возвращено как было', undo: 'Отменено', stop: 'Остановлено'}, ask: 'Что изменить?', keep: 'Оставить', revert: 'Вернуть', undo: 'Отменить', edit: 'Правка', done: 'Готово',
@@ -60,7 +60,7 @@ const WORDS = {
     gone: 'Нет файла этого виджета', left: 'Он пытался открыть другую страницу', nowhere: id => `Нет страницы или окна «${id}»`,
     lost: 'Нет связи с Home Assistant', reload: 'Обновите страницу', former: 'Вернуть прежнюю версию',
     home: {when: 'Когда', cond: 'Если', does: 'Сделает', holds: {true: 'сейчас да', false: 'сейчас нет'}, run: '▶ Выполнить сейчас', listen: 'Попробовать', quiet: 'Пробуем: выключить', touch: 'Нажмите кнопку на виджете: всё сработает по-настоящему', silent: who => `Команда отправлена, ответа нет: ${who}`,
-      sent: 'Отправлено, проверить нельзя', asked: 'Отправлено, ждём ответа устройства', ok: 'Устройство подтвердило', skipped: 'Не выполнено', going: 'выполняется', held: 'Дальше не пошла: условие не выполнено', gone: 'Будет удалена', changed: 'была', fresh: 'новое', whole: 'Выполнено', part: 'Выполнено не всё', stopped: 'Остановлено', halted: 'Закончено раньше', waits: 'Пробуем: вызовите событие или нажмите «Выполнить сейчас»', off: 'Пока пробуете, старая выключена', sec: 'с'},
+      sent: 'Отправлено, проверить нельзя', asked: 'Отправлено, ждём ответа устройства', already: 'Уже было так, проверить нельзя', ok: 'Устройство подтвердило', skipped: 'Не выполнено', going: 'выполняется', held: 'Дальше не пошла: условие не выполнено', gone: 'Будет удалена', changed: 'была', fresh: 'новое', whole: 'Выполнено', part: 'Выполнено не всё', stopped: 'Остановлено', halted: 'Закончено раньше', waits: 'Пробуем: вызовите событие или нажмите «Выполнить сейчас»', off: 'Пока пробуете, старая выключена', sec: 'с'},
     errors: {
       absent: 'AI Agent не подключён. Установите аддон или укажите его адрес в настройках интеграции «Пульт»',
       offline: 'AI Agent не отвечает. Проверьте, что аддон запущен, и повторите просьбу',
@@ -85,7 +85,7 @@ const WORDS = {
       off: 'Пульт не запущен. Подождите минуту; если не поможет, включите его в разделе «Настройки → Устройства и службы»',
     },
     up: 'Вверх', down: 'Вниз', toLeft: 'Влево', toRight: 'Вправо', left: 'Раньше', right: 'Позже', narrower: 'Уже', wider: 'Шире', lower: 'Ниже', taller: 'Выше',
-    remove: 'Убрать', sure: 'Выполнить?', code: 'Код', menu: 'Меню', loading: 'Загрузка…', failed: 'Не удалось загрузить дашборд',
+    remove: 'Убрать', sure: 'Выполнить?', sureUndo: 'Отменить последнее изменение? Вернуть его будет нельзя', stayed: names => `Осталось, потому что вы это меняли: ${names}`, code: 'Код', menu: 'Меню', loading: 'Загрузка…', failed: 'Не удалось загрузить дашборд',
     decide: 'Оставить?', tight: (name, over) => `«${name}» не помещается: снизу срезано ${over} px`, queued: 'Возьмётся следующим', unsent: 'Не отправлено: нет связи с Home Assistant'},
 };
 // What Home Assistant itself answers when a command fails or Pult is not there.
@@ -103,11 +103,8 @@ const CLIP = icon('M20 11.500l-8.300 8.300a5 5 0 0 1-7.100-7.100l8.800-8.800a3.4
 const UNDO = icon('M9 5L4 10l5 5M4 10h10a5 5 0 0 1 0 10h-3'), EDIT = icon('M4 20l1-4L16 5l3 3L8 19zM14 7l3 3'), DONE = icon('M5 12l5 5L19 7');
 const SPARK = icon('M11 3c.7 5 2.500 7.300 8 8-5.500.7-7.300 3-8 8-.7-5-2.500-7.300-8-8 5.500-.7 7.300-3 8-8zM19 15c.3 2 1 2.700 3 3-2 .3-2.700 1-3 3-.3-2-1-2.700-3-3 2-.3 2.700-1 3-3z');
 
-// A door must not open because a widget has a bug: these ask the person each time.
-const CONFIRM = new Set(['lock', 'alarm_control_panel', 'cover', 'valve', 'lawn_mower', 'siren']);
 // Their state is the time of the last use, and unknown only means there was none.
 const UNUSED = new Set(['scene', 'button', 'input_button', 'event']);
-const SHADES = new Set(['awning', 'blind', 'curtain', 'shade', 'shutter']);
 // They only read. Anything else goes through a call, with its questions and limits.
 const ANSWERS = new Set(['weather.get_forecasts', 'calendar.get_events', 'todo.get_items']);
 const numeric = text => (String(text).trim() ? Number(text) : NaN);
@@ -334,15 +331,17 @@ class Widget {
     if (this.calls.length >= 20) return;
     this.calls.push(now);
     const {hass, w} = this.panel;
-    // A script moves the same doors, so it asks the same question.
-    const risky = service === 'turn_off' ? [] : ids.filter(id => this.panel.data.guarded?.includes(id));
+    const {guarded, shades} = this.panel.data, scripts = service === 'turn_off' ? [] : ids.filter(id => id.startsWith('script.'));
+    // A script moves the same doors, so it asks the same question. With no answer, any may be such a one.
+    const risky = scripts.length ? await hass.callWS({type: 'pult/risky', scripts}).catch(() => scripts) : [];
     if (risky.length && !confirm(`${risky.map(id => this.entity(id).name).join(', ')}. ${w.sure}`)) return;
     const drafts = ids.filter(draft), real = ids.filter(id => !drafts.includes(id));
     for (const id of drafts) this.panel.attempt(...draft(id).order[service] || []);
     for (const domain of new Set(real.map(id => id.split('.')[0]))) {
       const mine = real.filter(id => id.startsWith(`${domain}.`));
       const attributes = id => hass.states[id].attributes;
-      if (CONFIRM.has(domain) && !(domain === 'cover' && mine.every(id => SHADES.has(attributes(id).device_class)))) {
+      // A door must not open because a widget has a bug: these ask the person each time.
+      if (guarded.includes(domain) && !(domain === 'cover' && mine.every(id => shades.includes(attributes(id).device_class)))) {
         const localize = await hass.loadBackendTranslation?.('services', domain).catch(() => null);
         const does = localize?.(`component.${domain}.services.${service}.name`) || service.replaceAll('_', ' ');
         if (!confirm(`${mine.map(id => this.entity(id).name).join(', ')}: ${does}. ${w.sure}`)) continue;
@@ -623,7 +622,9 @@ class PultPanel extends HTMLElement {
     if (!this.chatOpen || !items.length || Date.now() - this.felt < 4000) return;
     this.felt = Date.now();
     const found = new Map();
-    await Promise.all(items.flatMap(item => several(item, 'condition')).map(async one => {
+    // What asks about the event itself, or a variable, has no answer before the event.
+    const early = item => several(item, 'condition').filter(one => !new RegExp(`"condition":"trigger"|{.*\\b(${['trigger', 'this', ...Object.keys(item.variables || {})].join('|')})\\b`).test(JSON.stringify(one)));
+    await Promise.all(items.flatMap(early).map(async one => {
       const answer = await this.hass.callWS({type: 'test_condition', condition: one}).catch(() => null);
       if (answer) found.set(JSON.stringify(one), answer.result);
     }));
@@ -683,6 +684,7 @@ class PultPanel extends HTMLElement {
       if (step.state === 'silent') return w.silent(step.who.map(id => this.hass.states[id]?.attributes.friendly_name || id).join(', '));
       if (step.state !== 'sent') return step.why || w[step.state] || '';
       if (step.asked) return w.asked;
+      if (step.already) return w.already;
       return action?.action || action?.service ? w.sent : '';
     };
     const tries = runs.map((run, i) => {
@@ -1041,7 +1043,7 @@ class PultPanel extends HTMLElement {
     // After a restart the conversation is gone, and the proposal still remembers its own part.
     const talk = data.talk.length || !note ? data.talk
       : [...note.asked.map(text => ({who: 'user', text})), {who: 'ai', text: note.said}];
-    const say = ({who, text, pictures, ...more}) => line(who, who === 'event' ? w.events[text] : who === 'error' ? this.explain({text, ...more})
+    const say = ({who, text, pictures, stayed, ...more}) => line(who, who === 'event' ? w.events[text] + (stayed ? `. ${w.stayed(stayed.join(', '))}` : '') : who === 'error' ? this.explain({text, ...more})
       : [pictures?.length && `▣ ${w.shots(pictures.length)}`, text].filter(Boolean).join('\n'));
     const lines = talk.map(say);
     if (!data.ai) lines.push(line('ai', data.token_missing ? w.noToken : w.errors.absent));
@@ -1062,8 +1064,10 @@ class PultPanel extends HTMLElement {
       }
     }
     if (this.failure) lines.push(line('error', this.failure));
+    // Somebody reading above is left where they are.
+    const {scrollTop, scrollHeight, clientHeight} = this.log, end = scrollHeight - scrollTop - clientHeight < 40;
     this.log.replaceChildren(...lines);
-    this.log.scrollTop = this.log.scrollHeight;
+    this.log.scrollTop = end ? this.log.scrollHeight : scrollTop;
     this.choice.hidden = !waiting;
     this.form.hidden = !data.ai;
     this.shots.hidden = !data.ai || !this.pictures.length;
@@ -1087,9 +1091,13 @@ class PultPanel extends HTMLElement {
       screen: {width: this.stage.clientWidth, height: this.stage.clientHeight, window: this.window}});
   }
 
-  decide(what) {
+  async decide(what) {
+    // One at a time: a second touch would undo one more, and there is no way back from that.
+    if (this.deciding || what === 'undo' && !confirm(this.w.sureUndo)) return;
     this.mine = null;
-    return this.send({type: 'pult/decide', what});
+    this.deciding = true;
+    await this.send({type: 'pult/decide', what});
+    this.deciding = false;
   }
 
   async save() {

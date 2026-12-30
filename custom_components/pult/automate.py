@@ -7,20 +7,24 @@ import json
 import logging
 import re
 import time
-from collections import deque
 from collections.abc import Callable, Iterator
 from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
+from homeassistant.components.automation import EVENT_AUTOMATION_RELOADED
 from homeassistant.components.automation.config import async_validate_config_item as valid_automation
+from homeassistant.components.automation.const import DATA_COMPONENT
+from homeassistant.components.automation.entity import AutomationEntity
 from homeassistant.components.script import DOMAIN as SCRIPTS, entities_in_script
 from homeassistant.components.script.config import async_validate_config_item as valid_script
 from homeassistant.core import Context, Event, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers import condition, entity_registry as er, trigger
+from homeassistant.helpers import condition, entity_registry as er, issue_registry as ir
 from homeassistant.helpers.script import Script
+from homeassistant.helpers.script_variables import ScriptVariables
 from homeassistant.helpers.template import Template
+from homeassistant.util import slugify
 from homeassistant.util.file import write_utf8_file_atomic
 from homeassistant.util.yaml import dump, load_yaml
 
@@ -32,6 +36,7 @@ KEY = re.compile(r"[a-z][a-z0-9_]{0,59}")
 MAX_ITEMS = 20
 MAX_BYTES = 32 * 1024
 STEP = "pult_step"
+TRY = "pult_try_"
 # They reach past the devices of the home, and a line on the screen cannot tell what they would do.
 FORBIDDEN = {"shell_command", "python_script", "pyscript", "rest_command", "hassio", "backup", "homeassistant.stop", "homeassistant.restart", "update.install"}
 # The panel asks before these each time, so a script that does it has to ask too.
@@ -176,7 +181,9 @@ async def _settle(hass: HomeAssistant, change: House) -> list[str]:
                 registry.async_get_or_create(domain, domain, key, suggested_object_id=key)
             elif entity_id := registry.async_get_entity_id(domain, domain, key):
                 registry.async_remove(entity_id)
-        await hass.services.async_call(domain, "reload", blocking=True)
+        # One by one where that can be: reading them all would end a try that is still at work.
+        for data in [{"id": key} for key in change[kind]] if domain == "automation" else [{}]:
+            await hass.services.async_call(domain, "reload", data, blocking=True)
         missing += [key for key, config in change[kind].items() if config is not None and not hass.states.get(entity_of(hass, kind, key))]
     return missing
 
@@ -248,8 +255,8 @@ async def check(hass: HomeAssistant, house: Any, now: House) -> None:
                 need(hass.states.get(entity_id) is not None, f"{where}: there is no {entity_id}")
 
 
-def guarded(hass: HomeAssistant, house: House, layouts: list[Any]) -> list[str]:
-    """The scripts on the dashboard that move a door, so that a touch by chance does not."""
+def guarded(hass: HomeAssistant, house: House, scripts: list[str]) -> list[str]:
+    """Those of the scripts that move a door, so that a touch by chance does not."""
 
     def risky(entity_id: str, seen: set[str]) -> bool:
         if entity_id in seen:
@@ -270,203 +277,326 @@ def guarded(hass: HomeAssistant, house: House, layouts: list[Any]) -> list[str]:
                 return True
         return any(risky(one, seen) for one in entities | services if one.startswith("script."))
 
-    bound = {value for _, value in _walk(layouts) if isinstance(value, str) and value.startswith("script.")}
-    return [entity_id for entity_id in sorted(bound) if risky(entity_id, set())]
+    return [entity_id for entity_id in scripts if risky(entity_id, set())]
 
 
-class Trial:
-    """The proposed scripts and automations at work, in memory only: nothing of them is left behind."""
+class Told(Script):
+    """A script of Home Assistant itself that also tells how each of its steps goes."""
 
-    def __init__(self, hass: HomeAssistant, notes: Path, tell: Callable[[dict[str, Any]], None]) -> None:
-        self.hass = hass
-        self.notes = notes
-        self.tell = tell
-        self.runs: deque[dict[str, Any]] = deque(maxlen=12)
-        self.listening = False
-        self._going: dict[str, tuple[Script, dict[str, Any]]] = {}
-        self._detach: list[Callable[[], None]] = []
-        self._conditions: list[Any] = []
-        self._tasks: set[asyncio.Task[Any]] = set()
-
-    def _spawn(self, work: Any) -> None:
-        # Not at once: an event sent from inside another one waits until that is over, and the marks of the steps are events.
-        task = self.hass.async_create_background_task(work, "pult trial", eager_start=False)
-        self._tasks.add(task)
-        task.add_done_callback(self._tasks.discard)
-
-    def _changed(self) -> None:
-        self.tell({"type": "runs", "runs": list(self.runs), "listening": self.listening})
-
-    async def run(self, kind: str, key: str, config: dict[str, Any], context: Context, variables: dict[str, Any] | None = None) -> None:
-        """Do its actions now, for real, and write down how each of them went."""
-        of = f"{kind}/{key}"
-        if of in self._going:
-            if config.get("mode") != "restart":
-                return
-            await self.stop(of)
-        made = await _valid(self.hass, kind, key, config)
+    def __init__(self, trial: Trial, of: str, config: dict[str, Any], made: dict[str, Any], variables: Any = None) -> None:
         actions = made.get("sequence") or made.get("actions") or []
-        actions = [actions] if isinstance(actions, dict) else list(actions)
-        run = {
-            "of": of, "name": config["alias"], "at": time.time() * 1000, "going": True, "config": config,
-            "steps": [{"state": "wait"} for _ in actions],
-        }
+        self._actions = [actions] if isinstance(actions, dict) else list(actions)
+        self._trial = trial
+        self._of = of
+        self._config = config
+        mark = Template("{{ pult_run }}", trial.hass)
         marked: list[dict[str, Any]] = []
-        for number, action in enumerate(actions):
-            marked += [{"event": STEP, "event_data": {"run": run["at"], "step": number}}, action]
-        script = Script(self.hass, marked, f"Pult {key}", "pult", variables=made.get("variables"), log_exceptions=False)
-        self.runs.append(run)
-        self._going[of] = script, run
-        self._spawn(self._work(of, script, run, actions, context, variables))
+        for number, action in enumerate(self._actions):
+            marked += [{"event": STEP, "event_data": {"run": mark, "step": number}}, action]
+        super().__init__(
+            trial.hass, marked, f"Pult {of}", "pult", variables=variables, log_exceptions=False,
+            script_mode=made["mode"], max_runs=made["max"], max_exceeded=made["max_exceeded"],
+        )
 
-    async def _work(self, of: str, script: Script, run: dict[str, Any], actions: list[Any], context: Context, variables: dict[str, Any] | None) -> None:
-        steps, watching = run["steps"], []
+    async def async_run(self, run_variables: Any = None, context: Context | None = None, started_action: Callable[[], Any] | None = None) -> Any:
+        # An event sent from inside another one waits until that is over, and the marks of the steps are events.
+        await asyncio.sleep(0)
+        trial, actions, watching = self._trial, self._actions, []
+        number = trial.next_number()
+        steps: list[dict[str, Any]] = [{"state": "wait"} for _ in actions]
+        run = {"of": self._of, "name": self._config["alias"], "at": time.time() * 1000, "going": True, "config": self._config, "steps": steps}
 
-        def finish(number: int) -> None:
-            step = steps[number]
+        def started() -> None:
+            trial.add(run)
+            trial.going[number] = self._of, self, run
+            if started_action:
+                started_action()
+
+        def finish(step: dict[str, Any]) -> None:
             if step["state"] == "now":
                 step.update(state="sent", took=round(time.time() - step.pop("since"), 1))
 
         @callback
         def begun(event: Event) -> None:
-            if event.data.get("run") != run["at"]:
+            if event.data.get("run") != number:
                 return
-            number = event.data["step"]
-            if number:
-                finish(number - 1)
-            steps[number].update(state="now", since=time.time())
-            if wanted := self._wanted(actions[number]):
-                watching.append(asyncio.ensure_future(self._watch(steps[number], wanted)))
-            self._changed()
+            at = event.data["step"]
+            if at:
+                finish(steps[at - 1])
+            steps[at].update(state="now", since=time.time())
+            if wanted := trial.wanted(actions[at]):
+                entities, right = wanted
+                if waited := {one for one in entities if not trial.holds(one, right)}:
+                    watching.append(trial.hass.async_create_background_task(trial.watch(steps[at], waited, right), "pult watch"))
+                else:
+                    # As it was before the command, so nothing can tell whether the device has heard it.
+                    steps[at]["already"] = True
+            trial.changed()
 
-        off = self.hass.bus.async_listen(STEP, begun)
+        if self.script_mode == "restart":
+            for _, script, before in trial.going.values():
+                if script is self:
+                    before["stopped"] = True
+        off = trial.hass.bus.async_listen(STEP, begun)
         try:
-            await script.async_run(variables, context)
+            result = await super().async_run({**(run_variables or {}), "pult_run": number}, context, started)
             if steps and not run.get("stopped"):
-                finish(len(steps) - 1)
-        except Exception as err:  # noqa: BLE001 - an action may fail in any way, and the person is to see how
-            _LOGGER.info("A step of %s failed: %s", run["name"], err)
+                finish(steps[-1])
+            return result
+        except Exception as err:
             if steps:
                 broken = next((step for step in reversed(steps) if step["state"] != "wait"), steps[0])
                 broken.pop("since", None)
                 broken.update(state="failed", why=str(err) or type(err).__name__)
+            raise
         finally:
             off()
-            self._going.pop(of, None)
-            for number, step in enumerate(steps):
-                if step["state"] == "now" and "stop" in actions[number]:
-                    finish(number)
-                elif step["state"] == "now":
-                    # Somebody stopped it, or a condition inside did.
-                    step.pop("since", None)
-                    step["state"] = "skipped"
-                    run["halted"] = True
-                elif step["state"] == "wait":
-                    step["state"] = "skipped"
-            self._changed()
-            await script.async_unload()
+            if trial.going.pop(number, None):
+                for step, action in zip(steps, actions, strict=True):
+                    if step["state"] == "now" and "stop" in action:
+                        finish(step)
+                    elif step["state"] == "now":
+                        # Somebody stopped it, or a condition inside did.
+                        step.pop("since", None)
+                        step["state"] = "skipped"
+                        run["halted"] = True
+                    elif step["state"] == "wait":
+                        step["state"] = "skipped"
+                trial.changed()
+                trial.spawn(trial.over(run, watching))
+
+
+class Held:
+    """The conditions of an automation, which also tell the one that did not hold."""
+
+    def __init__(self, trial: Trial, of: str, config: dict[str, Any], checks: list[Any], conditions: list[Any]) -> None:
+        self.config = conditions
+        self._trial = trial
+        self._run = {"of": of, "name": config["alias"], "going": False, "steps": [], "config": config}
+        self._checks = checks
+
+    def async_check(self, variables: Any = None) -> bool:
+        for number, one in enumerate(self._checks):
+            try:
+                # None is a condition that is turned off.
+                if one.async_check(variables=variables) is not False:
+                    continue
+            except HomeAssistantError as err:
+                _LOGGER.info("A condition of %s failed: %s", self._run["name"], err)
+            self._trial.add({**self._run, "at": time.time() * 1000, "held": number})
+            self._trial.changed()
+            return False
+        return True
+
+    def async_unload(self) -> None:
+        for one in self._checks:
+            one.async_unload()
+
+
+class Trial:
+    """What is proposed, at work. Home Assistant itself runs it, so it does what it will do when it is kept.
+
+    It is in memory only: a restart leaves nothing of it.
+    """
+
+    def __init__(self, hass: HomeAssistant, notes: Path, tell: Callable[[dict[str, Any]], None], lock: asyncio.Lock) -> None:
+        self.hass = hass
+        self.notes = notes
+        self.tell = tell
+        self.lock = lock
+        self.runs: list[dict[str, Any]] = []
+        self.going: dict[int, tuple[str, Told, dict[str, Any]]] = {}
+        self._number = 0
+        # What is made of a proposal, with the config it is made of: a script, or an automation of Home Assistant.
+        self._made: dict[str, tuple[dict[str, Any], Told | AutomationEntity]] = {}
+        self._tasks: set[asyncio.Task[Any]] = set()
+        self._off: Callable[[], None] | None = None
+        self._replaced: list[str] = []
+
+    @property
+    def listening(self) -> bool:
+        return any(isinstance(one, AutomationEntity) and one.is_on and self._alive(one) for _, one in self._made.values())
+
+    def _alive(self, one: AutomationEntity) -> bool:
+        return self.hass.data[DATA_COMPONENT].get_entity(one.entity_id) is one
+
+    def add(self, run: dict[str, Any]) -> None:
+        self.runs.append(run)
+        # One under way stays on the screen, with its Stop.
+        if len(self.runs) > 12 and (over := next((one for one in self.runs if not one["going"]), None)):
+            self.runs.remove(over)
+
+    def next_number(self) -> int:
+        self._number += 1
+        return self._number
+
+    def spawn(self, work: Any) -> None:
+        task = self.hass.async_create_background_task(work, "pult trial", eager_start=False)
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+
+    def changed(self) -> None:
+        self.tell({"type": "runs", "runs": list(self.runs), "listening": self.listening})
+
+    async def _ready(self, kind: str, key: str, config: dict[str, Any]) -> Told | AutomationEntity:
+        of = f"{kind}/{key}"
+        had = self._made.get(of)
+        if had and had[0] == config and (kind == "scripts" or self._alive(had[1])):
+            return had[1]
+        made = await _valid(self.hass, kind, key, config)
+        if kind == "scripts":
+            one: Told | AutomationEntity = Told(self, of, config, made, made.get("variables"))
+        else:
+            conditions = made.get("conditions") or []
+            checks = [await condition.async_from_config(self.hass, part) for part in conditions]
+            early, variables = made.get("trigger_variables"), made.get("variables")
+            if early:
+                variables = ScriptVariables({**early.as_dict(), **(variables.as_dict() if variables else {})})
+            word = "проба" if self.hass.config.language == "ru" else "a try"
+            # With no id it leaves nothing in the registry.
+            one = AutomationEntity(
+                None, f"{config['alias']} ({word})", made.get("triggers") or [],
+                Held(self, of, config, checks, conditions) if conditions else None,
+                Told(self, of, config, made), False, variables, early, config, None, made["trace"],
+            )
+            # A number, since the one before may still be at work.
+            one.entity_id = f"automation.{TRY}{slugify(key)}_{self.next_number()}"
+            await self.hass.data[DATA_COMPONENT].async_add_entities([one])
+        await self._drop(of)
+        self._made[of] = config, one
+        return one
+
+    async def _drop(self, of: str) -> None:
+        """Take it away. What it is doing is brought to an end first, unless somebody stops it."""
+        _, one = self._made.pop(of, (None, None))
+        if one is None:
+            return
+        script = one.action_script if isinstance(one, AutomationEntity) else one
+        if isinstance(one, AutomationEntity) and one.is_on:
+            await one.async_turn_off(stop_actions=False)
+
+        async def away() -> None:
+            while script.is_running:
+                await asyncio.sleep(0.5)
+            if isinstance(one, AutomationEntity):
+                if self._alive(one):
+                    await one.async_remove()
+                for domain, issue in list(ir.async_get(self.hass).issues):
+                    if domain == "automation" and issue.startswith(f"{one.entity_id}_"):
+                        ir.async_delete_issue(self.hass, domain, issue)
+            else:
+                await script.async_unload()
+
+        if script.is_running:
+            self.spawn(away())
+        else:
+            await away()
+
+    async def run(self, kind: str, key: str, config: dict[str, Any], context: Context) -> None:
+        """Do its actions now, for real, and write down how each of them went."""
+        one = await self._ready(kind, key, config)
+        state = self.hass.states.get(entity_of(self.hass, kind, key))
+        self.spawn(
+            self._told(one.async_trigger({"trigger": {"platform": None}}, context, True)) if isinstance(one, AutomationEntity)
+            else self._told(one.async_run({"this": state and state.as_dict()}, context))
+        )
+
+    async def _told(self, work: Any) -> None:
+        try:
+            await work
+        except Exception as err:  # noqa: BLE001 - an action may fail in any way, and its step already says how
+            _LOGGER.info("A try failed: %s", err)
+
+    async def over(self, run: dict[str, Any], watching: list[asyncio.Task[Any]]) -> None:
         if watching:
             await asyncio.wait(watching)
         run["going"] = False
-        self._changed()
+        self.changed()
 
-    def _wanted(self, action: Any) -> tuple[set[str], Any] | None:
+    def wanted(self, action: Any) -> tuple[set[str], Any] | None:
         """The entities of an action and the state they should come to, where that can be known."""
         if not isinstance(action, dict):
             return None
         service = str(action.get("action") or action.get("service") or "")
-        if not (wanted := OUTCOME.get(service.partition(".")[2])):
+        if not (right := OUTCOME.get(service.partition(".")[2])):
             return None
         named = _entities({key: action.get(key) for key in ("target", "data", "entity_id")})
         entities = {entity_id for entity_id in named if entity_id.split(".")[0] not in SPEECHLESS}
-        return (entities, wanted) if entities else None
+        return (entities, right) if entities else None
 
-    async def _watch(self, step: dict[str, Any], wanted: tuple[set[str], Any]) -> None:
+    def holds(self, entity_id: str, right: Any) -> bool:
+        state = self.hass.states.get(entity_id)
+        return bool(state) and (right(state.state) if callable(right) else state.state == right)
+
+    async def watch(self, step: dict[str, Any], entities: set[str], right: Any) -> None:
         """The command being sent is not the door being open: wait for what the device itself says."""
-        entities, right = wanted
         since = time.time()
         most = max(WAIT.get(entity_id.split(".")[0], 15) for entity_id in entities)
         step["asked"] = True
         silent = entities
         while time.time() - since < most and step["state"] in ("now", "sent"):
-            silent = {
-                entity_id for entity_id in entities
-                if not (state := self.hass.states.get(entity_id)) or not (right(state.state) if callable(right) else state.state == right)
-            }
+            silent = {entity_id for entity_id in entities if not self.holds(entity_id, right)}
             if not silent or time.time() - since > 3 and any(self.hass.states.is_state(entity_id, "jammed") for entity_id in silent):
                 break
             await asyncio.sleep(0.25)
         if step["state"] in ("now", "sent"):
             step.pop("since", None)
             step.update(state="silent" if silent else "ok", took=round(time.time() - since, 1), who=sorted(silent))
-            self._changed()
+            self.changed()
 
     async def stop(self, of: str | None = None) -> None:
-        for key, (script, run) in list(self._going.items()):
-            if of in (None, key):
-                run["stopped"] = True
-                await script.async_stop()
-                self._going.pop(key, None)
+        mine = [(script, run) for whose, script, run in self.going.values() if of in (None, whose)]
+        # Stopping a script ends all its runs at once.
+        for _, run in mine:
+            run["stopped"] = True
+        for script, _ in mine:
+            await script.async_stop()
 
     def forget(self) -> None:
         """The runs that are over. One under way stays on the screen, with its Stop."""
-        self.runs = deque((run for run in self.runs if run["going"]), maxlen=12)
+        self.runs = [run for run in self.runs if run["going"]]
 
     async def listen(self, house: House) -> None:
         """Let the proposed automations wait for what starts them, and what they replace be silent meanwhile."""
         await self.quiet()
-        ready = {key: await _valid(self.hass, "automations", key, config) for key, config in house["automations"].items() if config}
+        ready = [await self._ready("automations", key, config) for key, config in house["automations"].items() if config]
         off = [
             entity_id for key in house["automations"]
-            if (state := self.hass.states.get(entity_id := entity_of(self.hass, "automations", key))) and state.state == "on"
+            if self.hass.states.is_state(entity_id := entity_of(self.hass, "automations", key), "on")
         ]
         # Written first: whatever happens to us, they are turned on again.
         await self.hass.async_add_executor_job(self.notes.write_text, json.dumps(off), "utf-8")
-        self.listening = True
+        self._replaced = off
+        self._off = self.hass.bus.async_listen(EVENT_AUTOMATION_RELOADED, self._reloaded)
         try:
             if off:
                 await self.hass.services.async_call("automation", "turn_off", {"entity_id": off, "stop_actions": False}, blocking=True)
-            for key, made in ready.items():
-                await self._attach(key, house["automations"][key], made)
+            for one in ready:
+                await one.async_turn_on()
         except BaseException:
             await self.quiet()
             raise
-        self._changed()
+        self.changed()
 
-    async def _attach(self, key: str, config: dict[str, Any], made: dict[str, Any]) -> None:
-        conditions = [await condition.async_from_config(self.hass, one) for one in made.get("conditions") or []]
-        self._conditions += conditions
+    @callback
+    def _reloaded(self, _: Event) -> None:
+        self.spawn(self._recheck())
 
-        async def fired(variables: dict[str, Any], context: Context | None = None) -> None:
-            for number, holds in enumerate(conditions):
-                try:
-                    # None is a condition that is turned off.
-                    right = holds(variables) is not False
-                except HomeAssistantError as err:
-                    _LOGGER.info("A condition of %s failed: %s", config["alias"], err)
-                    right = False
-                if not right:
-                    self.runs.append({"of": f"automations/{key}", "name": config["alias"], "at": time.time() * 1000, "going": False, "steps": [], "held": number, "config": config})
-                    self._changed()
-                    return
-            await self.run("automations", key, config, context or Context(), variables)
-
-        def log(level: int, text: str, **more: Any) -> None:
-            _LOGGER.log(level, "%s: %s", config["alias"], text, **more)
-
-        if detach := await trigger.async_initialize_triggers(self.hass, made.get("triggers") or [], fired, "pult", config["alias"], log):
-            self._detach.append(detach)
+    async def _recheck(self) -> None:
+        """Reading its files anew, Home Assistant drops the try, or turns on what it replaces: that ends it."""
+        async with self.lock:
+            if self._off and (not self.listening or any(self.hass.states.is_state(one, "on") for one in self._replaced)):
+                await self.quiet()
 
     async def quiet(self) -> None:
-        """Stop listening and give their place back to the automations that were replaced."""
-        while self._detach:
-            self._detach.pop()()
-        while self._conditions:
-            if unload := getattr(self._conditions.pop(), "async_unload", None):
-                unload()
-        self.listening = False
+        """End the try and give their place back to the automations that were replaced."""
+        if self._off:
+            self._off()
+            self._off = None
+        for of in list(self._made):
+            await self._drop(of)
         await self.restore()
-        self._changed()
+        self.changed()
 
     async def restore(self) -> None:
         try:
@@ -480,5 +610,7 @@ class Trial:
     async def close(self) -> None:
         await self.quiet()
         await self.stop()
+        if self._tasks:
+            await asyncio.wait(self._tasks, timeout=2)
         for task in self._tasks:
             task.cancel()

@@ -8,7 +8,7 @@ export default async (page, panel) => {
   const log = panel.locator('.log'), input = panel.locator('form input:not([type=file])');
   const get = () => panel.evaluate(node => node.hass.callWS({type: 'pult/get'}));
   const state = id => panel.evaluate((node, id) => node.hass.states[id]?.state, id);
-  const call = (service, id) => panel.evaluate((node, [service, id]) => node.hass.callService(...service.split('.'), {entity_id: id}), [service, id]).then(() => wait(400));
+  const call = (service, id) => panel.evaluate((node, [service, id]) => node.hass.callService(...service.split('.'), {entity_id: id}), [service, id]).then(() => service.startsWith('switch.') ? until(async () => service.endsWith(await state(id))) : 0).then(() => wait(400));
   const text = () => log.evaluate(node => node.innerText.replace(/\s+/g, ' '));
   const press = name => panel.locator('section').getByRole('button', {name, exact: true}).click().then(() => wait());
   const until = async right => { for (let i = 0; i < 60 && !await right(); i++) await wait(250); return right(); };
@@ -112,6 +112,21 @@ export default async (page, panel) => {
   await ask(`exactly ${JSON.stringify({automations: {hall: {alias: 'Свет в коридоре', use_blueprint: {path: 'homeassistant/motion_light.yaml', input: {motion_entity: 'binary_sensor.movement_backyard', light_target: lamp}}}}})}`);
   await says('one made from a blueprint shows what it is made from', 'Свет в коридоре новое', 'homeassistant/motion_light.yaml', 'light.bed_light');
   await press('Вернуть');
+
+  await ask(`exactly ${JSON.stringify({automations: {hall: {alias: 'Свет в коридоре', variables: {dark: true}, triggers: [{trigger: 'state', entity_id: 'switch.decorative_lights', id: 'lamp'}],
+    conditions: [{condition: 'trigger', id: 'lamp'}, '{{ dark }}', {condition: 'state', entity_id: 'switch.ac', state: 'off'}], actions: Array(12).fill({delay: 1})}}})}`);
+  await until(async () => (await text()).includes('сейчас да'));
+  ok('only what can be known before the event is marked', (await log.locator('.house small.yes, .house small.no').count()) === 1, await text());
+  await log.evaluate(node => { node.scrollTop = 0; });
+  await call('switch.turn_on', 'switch.ac');
+  await until(async () => (await text()).includes('сейчас нет'));
+  ok('news does not carry off somebody reading above', await log.evaluate(node => node.scrollTop === 0 && node.scrollHeight > node.clientHeight + 100));
+  await press('Оставить');
+  await panel.evaluate(node => node.hass.callApi('POST', 'config/automation/config/hall', {alias: 'Мой свет', triggers: [], conditions: [], actions: []}));
+  await wait();
+  await panel.locator('nav').getByRole('button', {name: 'Отменить', exact: true}).click();
+  await until(async () => (await text()).includes('Отменено. Осталось'));
+  await says('Undo names what it left to the person', 'Отменено. Осталось, потому что вы это меняли: Свет в коридоре');
 
   const told = lang => panel.evaluate(async (node, lang) => {
     const url = performance.getEntriesByType('resource').map(({name}) => name).find(name => name.includes('/describe.js'));

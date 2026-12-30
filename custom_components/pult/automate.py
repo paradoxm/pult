@@ -137,7 +137,7 @@ def read(folder: str) -> House:
         path = Path(folder) / name
         data = (load_yaml(str(path)) if path.is_file() else None) or {}
         if isinstance(data, list):
-            data = {str(item["id"]): {k: v for k, v in item.items() if k != "id"} for item in data if isinstance(item, dict) and "id" in item}
+            data = {str(item["id"]): {k: v for k, v in item.items() if k != "id"} for item in reversed(data) if isinstance(item, dict) and "id" in item}
         found[kind] = json.loads(json.dumps(data, default=str))
     return found
 
@@ -154,11 +154,12 @@ def _write(folder: str, change: House) -> None:
         else:
             left, items = dict(change[kind]), []
             for item in data or []:
+                # Of two with one id Home Assistant takes the first, and so does this.
                 key = str(item.get("id"))
-                if key not in change[kind]:
+                if key not in left:
                     items.append(item)
-                elif change[kind][key] is not None:
-                    items.append({**left.pop(key), "id": item["id"]})
+                elif (config := left.pop(key)) is not None:
+                    items.append({**config, "id": item["id"]})
             data = items + [{**config, "id": key} for key, config in left.items() if config is not None]
         write_utf8_file_atomic(str(path), dump(data))
 
@@ -190,11 +191,14 @@ async def apply(hass: HomeAssistant, change: House, expected: House | None = Non
     if expected:
         change = {kind: {key: config for key, config in change[kind].items() if before[kind].get(key) == expected[kind].get(key)} for kind in KINDS}
     back = {kind: {key: before[kind].get(key) for key in change[kind]} for kind in KINDS}
-    await hass.async_add_executor_job(_write, folder, change)
-    if missing := await _settle(hass, change):
+    try:
+        await hass.async_add_executor_job(_write, folder, change)
+        if missing := await _settle(hass, change):
+            raise HomeAssistantError(f"Home Assistant does not read its automations or scripts: {', '.join(missing)} did not appear")
+    except Exception:
         await hass.async_add_executor_job(_write, folder, back)
         await _settle(hass, back)
-        raise HomeAssistantError(f"Home Assistant does not read its automations or scripts: {', '.join(missing)} did not appear")
+        raise
     return back
 
 

@@ -4,7 +4,7 @@ export default async (page, panel) => {
   const ws = message => page.evaluate(m => document.querySelector('home-assistant').hass.callWS(m), message);
   const call = (service, id) => page.evaluate(([s, i]) => document.querySelector('home-assistant').hass.callService('homeassistant', s, {entity_id: i}), [service, id]);
   const at = id => panel.locator(`[data-id=${id}]`);
-  const tap = id => at(id).frameLocator('iframe').getByRole('button').first().click({timeout: 3000});
+  const tap = id => at(id).frameLocator('iframe').frameLocator('iframe').getByRole('button').first().click({timeout: 3000});
   const wait = (ms = 900) => page.waitForTimeout(ms);
   const window_ = panel.locator('.window');
   const start = (await ws({type: 'pult/get'})).current.layout;
@@ -53,7 +53,7 @@ export default async (page, panel) => {
   await panel.locator('.layer').click({position: {x: 5, y: 5}}); await wait(400);
   ok('a touch beside it closes it', !await window_.isVisible());
   await tap('stay'); await wait();
-  await at('m1').frameLocator('iframe').locator('body').click(); await page.keyboard.press('Escape'); await wait(400);
+  await at('m1').frameLocator('iframe').frameLocator('iframe').locator('body').click(); await page.keyboard.press('Escape'); await wait(400);
   ok('Escape works from inside a widget', !await window_.isVisible());
   await tap('stay'); await wait();
   ok('the page behind is out of reach', await panel.locator('main').evaluate(node => node.inert));
@@ -68,7 +68,7 @@ export default async (page, panel) => {
   const kept = await at('w3').locator(':scope > iframe').elementHandle();
   await call('turn_on', light); await wait(1500);
   ok('a window opens by itself', await window_.isVisible() && await at('b1').isVisible());
-  ok('and the widget appears, in its own colour', await at('when').isVisible() && await at('when').frameLocator('iframe').locator('body').evaluate(node => getComputedStyle(node).color) === 'rgb(255, 0, 0)');
+  ok('and the widget appears, in its own colour', await at('when').isVisible() && await at('when').frameLocator('iframe').frameLocator('iframe').locator('body').evaluate(node => getComputedStyle(node).color) === 'rgb(255, 0, 0)');
   ok('while the others are not redrawn', await kept.evaluate(node => node.isConnected));
   await panel.locator('.window').getByRole('button', {name: 'Закрыть'}).click(); await wait(400);
   await page.evaluate(([i]) => document.querySelector('home-assistant').hass.callService('light', 'turn_on', {entity_id: i, brightness: 90}), [light]); await wait(1200);

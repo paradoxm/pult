@@ -20,7 +20,7 @@ const WORDS = {
     noToken: 'AI Agent is found, but has no key. Update it to 1.7.0 or newer and restart it: it makes the key by itself',
     paused: time => `The limit of the AI plan is almost used up. The work goes on by itself${time ? ` after ${time}` : ' later'}`,
     mend: (name, id, error) => `The module “${name}” (widget ${id}) does not work: ${error}. Fix it.`,
-    gone: 'The file of this widget is missing', left: 'It tried to open another page', nowhere: id => `There is no page or window “${id}”`,
+    gone: 'The file of this widget is missing', fled: 'It tried to open another page', nowhere: id => `There is no page or window “${id}”`,
     lost: 'No connection to Home Assistant', reload: 'Reload the page', former: 'Put back the version before',
     home: {when: 'When', cond: 'If', does: 'Does', holds: {true: 'now yes', false: 'now no'}, run: '▶ Do it now', listen: 'Try it', quiet: 'Trying: turn off', touch: 'Touch a button of the widget: it works for real', silent: who => `The command is sent, no answer: ${who}`,
       sent: 'Sent, no way to check', asked: 'Sent, waiting for the device', already: 'It was so already, no way to check', ok: 'Confirmed by the device', skipped: 'Not done', going: 'at work', held: 'Did not go on: a condition is false', gone: 'Will be removed', changed: 'was', fresh: 'new', whole: 'Done', part: 'Not all of it', stopped: 'Stopped', halted: 'Ended early', waits: 'Trying: make it happen, or press “Do it now”', off: 'The old one is off while you try', sec: 's'},
@@ -57,7 +57,7 @@ const WORDS = {
     noToken: 'AI Agent найден, но в нём нет ключа. Обновите его до версии 1.7.0 или новее и перезапустите: ключ он создаст сам',
     paused: time => `Лимит подписки на ИИ почти исчерпан. Работа продолжится сама${time ? ` после ${time}` : ' позже'}`,
     mend: (name, id, error) => `Модуль «${name}» (виджет ${id}) не работает: ${error}. Почини его.`,
-    gone: 'Нет файла этого виджета', left: 'Он пытался открыть другую страницу', nowhere: id => `Нет страницы или окна «${id}»`,
+    gone: 'Нет файла этого виджета', fled: 'Он пытался открыть другую страницу', nowhere: id => `Нет страницы или окна «${id}»`,
     lost: 'Нет связи с Home Assistant', reload: 'Обновите страницу', former: 'Вернуть прежнюю версию',
     home: {when: 'Когда', cond: 'Если', does: 'Сделает', holds: {true: 'сейчас да', false: 'сейчас нет'}, run: '▶ Выполнить сейчас', listen: 'Попробовать', quiet: 'Пробуем: выключить', touch: 'Нажмите кнопку на виджете: всё сработает по-настоящему', silent: who => `Команда отправлена, ответа нет: ${who}`,
       sent: 'Отправлено, проверить нельзя', asked: 'Отправлено, ждём ответа устройства', already: 'Уже было так, проверить нельзя', ok: 'Устройство подтвердило', skipped: 'Не выполнено', going: 'выполняется', held: 'Дальше не пошла: условие не выполнено', gone: 'Будет удалена', changed: 'была', fresh: 'новое', whole: 'Выполнено', part: 'Выполнено не всё', stopped: 'Остановлено', halted: 'Закончено раньше', waits: 'Пробуем: вызовите событие или нажмите «Выполнить сейчас»', off: 'Пока пробуете, старая выключена', sec: 'с'},
@@ -107,6 +107,9 @@ const SPARK = icon('M11 3c.7 5 2.500 7.300 8 8-5.500.7-7.300 3-8 8-.7-5-2.500-7.
 const UNUSED = new Set(['scene', 'button', 'input_button', 'event']);
 // They only read. Anything else goes through a call, with its questions and limits.
 const ANSWERS = new Set(['weather.get_forecasts', 'calendar.get_events', 'todo.get_items']);
+// They write a file wherever they are told, or play a camera to anyone.
+const FILES = new Set(['camera.snapshot', 'camera.record', 'camera.play_stream']);
+const ADDRESS = /\/\/|\b(https?|rtsps?|rtmp|ftp|mms|udp|tcp|rtp|smb|data):/i;
 const numeric = text => (String(text).trim() ? Number(text) : NaN);
 const untargeted = ({entity_id, device_id, area_id, floor_id, label_id, ...data}) => data;
 /** The triggers or conditions of an automation, under the name of today or the one before it. */
@@ -157,6 +160,21 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:poin
 button:focus-visible{outline:2px solid var(--ai);outline-offset:-2px}svg{display:block;overflow:visible}[hidden]{display:none!important}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}</style></head>
 <body><div id="root"></div><script>${runtime}</script></body></html>`;
+
+// The policy of a frame does not rule where it goes itself, only that of the frame around it does.
+const caseHtml = html => `<!doctype html><html><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:">
+<style>:root{color-scheme:dark}html,body,iframe{display:block;width:100%;height:100%;margin:0;border:0;overflow:hidden;background:transparent}</style></head>
+<body><iframe sandbox="allow-scripts" srcdoc="${html.replaceAll('&', '&amp;').replaceAll('"', '&quot;')}"></iframe><script>
+const frame = document.querySelector('iframe'), left = () => parent.postMessage({type: 'left'}, '*');
+let loads = 0;
+frame.onload = () => { if (++loads > 1) left(); };
+addEventListener('securitypolicyviolation', left);
+addEventListener('message', ({source, data}) => {
+  if (source === parent) frame.contentWindow.postMessage(data, '*');
+  else if (source === frame.contentWindow) parent.postMessage(data, '*');
+});
+</script></body></html>`;
 
 // It keeps its place in a list: a module names an entity by its number there.
 const missing = id => ({id, name: id, state: 'unavailable', text: '', num: null, on: false, ok: false, unit: '', attr: {}, picture: false, changed: null});
@@ -241,13 +259,8 @@ class Widget {
     this.node.dataset.id = spec.id;
     this.frame = el('iframe', {title: spec.options?.title || spec.module});
     this.frame.setAttribute('sandbox', 'allow-scripts');
-    let loads = 0;
-    // The module is let in only after the first load, so a second one always means it tried to leave.
-    this.frame.onload = () => {
-      if (++loads > 1) this.fail(panel.w.left);
-      else this.post({type: 'module', source});
-    };
-    this.frame.srcdoc = frameHtml(panel.runtime, panel.font, {...panel.view.theme, ...spec.look}, clear);
+    this.frame.onload = () => this.post({type: 'module', source});
+    this.frame.srcdoc = caseHtml(frameHtml(panel.runtime, panel.font, {...panel.view.theme, ...spec.look}, clear));
     this.node.append(this.frame);
     if (proposed) this.node.append(el('span', {className: 'tag', textContent: panel.w.proposed}));
     if (source === undefined) this.fail(panel.w.gone);
@@ -298,6 +311,7 @@ class Widget {
   async receive(data) {
     if (data.type === 'ready') { this.ready = true; this.push(true); }
     if (data.type === 'error') this.fail(data.message);
+    if (data.type === 'left') this.fail(this.panel.w.fled);
     if (data.type === 'click') this.panel.leaveChat();
     if (data.type === 'over') {
       this.over = +data.px || 0;
@@ -323,7 +337,7 @@ class Widget {
     const bound = index === 'all' ? [this.spec.bind?.[slot] ?? []].flat() : [this.bound(slot, index)];
     const draft = id => this.proposed && this.panel.draft(id);
     const ids = bound.filter(id => this.panel.hass.states[id] || draft(id));
-    if (!ids.length || !/^[a-z_]+$/.test(service)) return;
+    if (!ids.length || !/^[a-z_]+$/.test(service) || !this.plain(data)) return;
     // A proposed module works to be tried, but only under a finger: nobody has said yes to it yet.
     if (this.proposed && !(navigator.userActivation?.isActive !== false && this.panel.shadowRoot.activeElement === this.frame)) return;
     const now = Date.now();
@@ -331,14 +345,18 @@ class Widget {
     if (this.calls.length >= 20) return;
     this.calls.push(now);
     const {hass, w} = this.panel;
-    const {guarded, shades} = this.panel.data, scripts = service === 'turn_off' ? [] : ids.filter(id => id.startsWith('script.'));
-    // A script moves the same doors, so it asks the same question. With no answer, any may be such a one.
-    const risky = scripts.length ? await hass.callWS({type: 'pult/risky', scripts}).catch(() => scripts) : [];
+    const {guarded, shades} = this.panel.data;
+    // What starts others moves the same doors, so it asks the same question. With no answer, any may be such a one.
+    const starts = {script: service !== 'turn_off', scene: true, automation: service === 'trigger'};
+    const others = ids.filter(id => starts[id.split('.')[0]]);
+    const risky = others.length ? await hass.callWS({type: 'pult/risky', entities: others}).catch(() => others) : [];
     if (risky.length && !confirm(`${risky.map(id => this.entity(id).name).join(', ')}. ${w.sure}`)) return;
     const drafts = ids.filter(draft), real = ids.filter(id => !drafts.includes(id));
     for (const id of drafts) this.panel.attempt(...draft(id).order[service] || []);
     for (const domain of new Set(real.map(id => id.split('.')[0]))) {
       const mine = real.filter(id => id.startsWith(`${domain}.`));
+      // Without a target it is not about this entity: `script.open_gate` opens the gate whatever it is called on.
+      if (!hass.services[domain]?.[service]?.target || FILES.has(`${domain}.${service}`)) continue;
       const attributes = id => hass.states[id].attributes;
       // A door must not open because a widget has a bug: these ask the person each time.
       if (guarded.includes(domain) && !(domain === 'cover' && mine.every(id => shades.includes(attributes(id).device_class)))) {
@@ -365,9 +383,21 @@ class Widget {
     return !entry?.options?.lock?.default_code;
   }
 
+  /** Home Assistant fills in templates, and they see every entity. What a player opens may only be what a person could read in the layout. */
+  plain(data) {
+    const texts = [data ?? {}], known = JSON.stringify(this.spec.options ?? {}), mine = Object.values(this.spec.bind || {}).flat();
+    const player = mine.some(id => id.startsWith('media_player.'));
+    for (const one of texts) {
+      if (one && typeof one === 'object') texts.push(...Object.keys(one), ...Object.values(one));
+      else if (typeof one === 'string' && (/{[{%#]/.test(one) || player && ADDRESS.test(one) && !known.includes(JSON.stringify(one))
+        || this.panel.hass.states[one] && !mine.includes(one))) return false;
+    }
+    return true;
+  }
+
   async ask({slot, index, what, data}) {
     const id = this.bound(slot, index), [domain] = (id || '').split('.');
-    if (!ANSWERS.has(`${domain}.${what}`)) return null;
+    if (!ANSWERS.has(`${domain}.${what}`) || !this.plain(data)) return null;
     const {response} = await this.panel.hass.callWS({
       type: 'call_service', domain, service: what, service_data: untargeted(data || {}), target: {entity_id: id}, return_response: true,
     });

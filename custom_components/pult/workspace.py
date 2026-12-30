@@ -35,6 +35,15 @@ ENTITY = re.compile(r"[a-z0-9_]+\.[a-z0-9_]+")
 THEME_KEY = re.compile(r"[a-z][a-z0-9-]{0,30}")
 # A theme value lands inside a <style> element, so nothing that could end a declaration.
 THEME_VALUE = re.compile(r"[^;{}<>\\@]{1,200}")
+CALLS = re.compile(r"([\w-]*)\s*\(")
+# Those that draw. Any other may fetch a picture, and its address could carry the state of the home away.
+CSS_CALLS = {
+    "", "rgb", "rgba", "hsl", "hsla", "hwb", "lab", "lch", "oklab", "oklch", "color", "color-mix", "light-dark", "var", "calc", "min", "max", "clamp",
+    "linear-gradient", "radial-gradient", "conic-gradient", "repeating-linear-gradient", "repeating-radial-gradient", "repeating-conic-gradient",
+    "blur", "brightness", "contrast", "saturate", "drop-shadow", "opacity", "hue-rotate", "grayscale", "invert", "sepia", "cubic-bezier", "steps", "linear",
+    "translate", "translatex", "translatey", "rotate", "scale", "scalex", "scaley", "skew", "matrix", "perspective", "env", "minmax", "repeat", "fit-content",
+    "inset", "circle", "ellipse", "polygon", "round", "mod", "rem", "abs", "sign", "sin", "cos", "tan", "pow", "sqrt",
+}
 
 BUILTIN = Path(__file__).parent / "modules"
 STYLE = Path(__file__).parent / "STYLE.md"
@@ -306,7 +315,8 @@ def check_theme(theme: Any, what: str = "theme.json") -> None:
         _need(
             isinstance(value, str)
             and THEME_VALUE.fullmatch(value)
-            and "url(" not in value.lower(),
+            and "//" not in value
+            and set(CALLS.findall(value.lower())) <= CSS_CALLS,
             f"{what}: the value of {key!r} must be a plain CSS value",
         )
 

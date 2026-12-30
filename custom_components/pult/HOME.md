@@ -24,7 +24,8 @@ proposal together with the dashboard: the user tries it for real, then keeps or 
 - What is there already is in `in/automations.json` and `in/scripts.json`, one a line: look there with Grep before you
   add anything, so that two do not do the same. To change one, put the whole of its config here under the
   same id with your change in it. To remove one, `null`. Only what the user asked about.
-- `«hidden 3»` stands for a number, an address or a key you have no need to see. Copy it as it is.
+- `«hidden 3»` stands for a number, an address or a key you have no need to see. Copy it as it is, under
+  the same name of a field: it is refused anywhere else.
 - Prefer the plain forms (`state`, `numeric_state`, `time`, `sun`, actions with `target.entity_id`) to templates: the user
   reads on the screen what each line does, and a template cannot be told in words.
 - Name entities, not devices or areas, so that Pult can tell whether each of them did what it was told.

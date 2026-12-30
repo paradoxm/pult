@@ -29,7 +29,7 @@ PLAIN = ("binary_sensor", "button", "number", "select", "switch", "update")
 
 
 def _is_private(state: State, entry: er.RegistryEntry | None) -> bool:
-    if state.domain == "text" and state.attributes.get("mode") == "password":
+    if state.domain in ("text", "input_text") and state.attributes.get("mode") == "password":
         return True
     service = entry and entry.entity_category
     return bool(service) and state.domain not in PLAIN and "unit_of_measurement" not in state.attributes

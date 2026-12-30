@@ -1,5 +1,6 @@
 // What a module can and cannot do from its frame: node shot.mjs out.png 1200 800 frames.mjs
 import dgram from 'node:dgram';
+import http from 'node:http';
 export default async (page, panel) => {
   const ok = (name, pass, more = '') => console.log(pass ? 'ok  ' : 'FAIL', name, pass ? '' : JSON.stringify(more));
   let packets = 0;
@@ -13,12 +14,12 @@ export default async (page, panel) => {
     add('light.plain', 'on', {supported_color_modes: ['onoff']});
     add('sensor.when', '2026-12-28T10:00:00+00:00', {device_class: 'timestamp'});
     add('sensor.ip', '10.10.2.20'); add('sensor.empty', ''); add('sensor.number', '21.5');
-    const hass = {states, callService: async (domain, service, data, target) => { if (domain === 'lock') codes.push(`${target.entity_id} ${data.code}`); calls.push([service, String(target.entity_id)]); }};
+    const hass = {states, services: panel.hass.services, callService: async (domain, service, data, target) => { if (domain === 'lock') codes.push(`${target.entity_id} ${data.code}`); calls.push([service, String(target.entity_id)]); }};
     const {runtime, font, view, w, data} = panel;
     const stand = {hass, runtime, font, view, w, data, lang: 'ru'};
     const frames = [];
-    const make = (bind, source) => {
-      const widget = new Widget(stand, {id: 'x', module: 'x', bind}, source, {proposed: false, clear: false});
+    const make = (bind, source, options) => {
+      const widget = new Widget(stand, {id: 'x', module: 'x', bind, options}, source, {proposed: false, clear: false});
       widget.said = [];
       const listener = event => {
         if (event.source !== widget.frame.contentWindow) return;
@@ -127,6 +128,15 @@ export default async (page, panel) => {
     window.confirm = text => { if (text.startsWith('Lock alarm')) sure.push(text); return confirmed(text); };
     make({h: 'alarm_control_panel.home'}, run(`for (const what of ['alarm_disarm', 'alarm_disarm', 'alarm_arm_home']) api.call('h', what);`));
     await heard(9);
+    add('script.harmless', 'off'); add('scene.night', 'unknown'); add('camera.yard', 'idle'); add('media_player.hall', 'idle');
+    hass.services = {...hass.services, script: {...hass.services.script, open_gate: {fields: {}}}};
+    make({s: 'script.harmless', n: 'scene.night', c: 'camera.yard', m: 'media_player.hall', l: 'light.c', w: 'weather.home'}, run(`
+      api.call('s', 'open_gate'); api.call('n', 'turn_on'); api.call('c', 'snapshot', {filename: '/config/www/a.jpg'}); api.call('l', 'turn_on', {effect: '{{ states("sensor.ip") }}'});
+      for (const from of ['http://radio.example/live', 'http://evil.example/?on', 'http:/evil.example', 'https:evil.example']) api.call('m', 'play_media', {media_content_type: 'music', media_content_id: from});
+      api.call('m', 'join', {group_members: ['sensor.ip']});
+      api.ask('w', 'get_forecasts', {type: '{{ 1 }}'}).then(answer => say(answer));`), {radio: 'http://radio.example/live'});
+    add('todo.shop', '1');
+    make({t: 'todo.shop'}, run(`api.call('t', 'add_item', {item: 'https://shop.example/milk'});`));
     const gone = make({}, undefined);
     const direct = make({}, run(`try { ${dial} say('made'); } catch (error) { say(error.name); }`));
     const xml = `<!DOCTYPE d [<!ENTITY e "<iframe xmlns='http://www.w3.org/1999/xhtml' s&#114;cdoc='x'/>">]><d>&e;</d>`;
@@ -151,6 +161,45 @@ export default async (page, panel) => {
     return result;
   });
   server.close();
+  const visits = [], sink = http.createServer((request, response) => { visits.push(request.url); response.writeHead(204).end(); });
+  sink.on('connection', () => visits.push('a connection'));
+  await new Promise(done => sink.listen(34781, '127.0.0.1', done));
+  const ways = await panel.evaluate(async panel => {
+    const Widget = panel.widgets[0].constructor, {runtime, font, view, w, data, hass} = panel, url = 'http://127.0.0.1:34781/';
+    const all = {
+      address: `setInterval(() => { location.href = '${url}address'; }, 100);`,
+      link: `const a = document.createElement('a'); a.href = '${url}link'; root.append(a); setInterval(() => a.click(), 100);`,
+      refresh: `const m = document.createElement('meta'); m.httpEquiv = 'refresh'; m.content = '0;url=${url}refresh'; document.head.append(m);`,
+      around: `parent.location = '${url}around';`, top: `top.location = '${url}top';`, window: `open('${url}window');`,
+      picture: `const i = new Image(); i.src = '${url}picture'; root.append(i);`,
+      hint: `for (const rel of ['preconnect', 'prefetch', 'preload', 'modulepreload', 'prerender', 'stylesheet', 'icon']) { const l = document.createElement('link'); l.rel = rel; l.as = 'image'; l.href = '${url}' + rel; document.head.append(l); }`,
+      script: `const x = document.createElement('script'); x.type = 'speculationrules'; x.textContent = JSON.stringify({prefetch: [{source: 'list', urls: ['${url}rules'], eagerness: 'immediate'}], prerender: [{source: 'list', urls: ['${url}rules2'], eagerness: 'immediate'}]}); document.head.append(x);`,
+      pieces: `document.write('<li'); document.write('nk rel=prerender href=${url}pieces>');`,
+      clean: `root.setHTML('<link rel=prerender href=${url}clean>', {sanitizer: {}});`,
+      parsed: `document.head.append(document.importNode(Document.parseHTML('<link rel=prerender href=${url}parsed>', {sanitizer: {}}).querySelector('link'), true));`,
+      markup: `root.innerHTML = '<li' + 'nk rel="pre&#114;ender" href="${url}markup">';`,
+      space: `const l = document.createElementNS('http://www.w3.org/1999/xhtml', 'h:link'); l.setAttribute('rel', 'prerender'); l.setAttribute('href', '${url}space'); document.head.append(l);`,
+      whole: `const l = document.importNode(document.implementation.createDocument('http://www.w3.org/1999/xhtml', 'link').documentElement, true); l.rel = 'prerender'; l.href = '${url}whole'; document.head.append(l);`,
+      custom: `class L extends HTMLLinkElement {} customElements.define('x-l', L, {extends: 'link'}); const l = new L(); l.rel = 'prerender'; l.href = '${url}custom'; document.head.append(l);`,
+      sound: `const a = new Audio('${url}sound'); a.play().catch(() => 0); fetch('${url}fetch').catch(() => 0); navigator.sendBeacon?.('${url}beacon'); try { new WebSocket('ws://127.0.0.1:34781/socket'); } catch { } try { new WebTransport('https://127.0.0.1:34781/transport'); } catch { }`,
+      style: `const s = document.createElement('style'); s.textContent = '@import "${url}import"; body { background: url(${url}style); cursor: url(${url}cursor), auto }'; document.head.append(s);`,
+      worker: `try { new Worker(URL.createObjectURL(new Blob(['fetch("${url}worker")']))); } catch { } try { new SharedWorker('data:text/javascript,fetch("${url}shared")'); } catch { }`,
+    };
+    const made = Object.entries(all).map(([name, way]) => {
+      const widget = new Widget({hass, runtime, font, view, w, data, lang: 'ru', leaveChat() {}}, {id: name, module: name, bind: {}}, `pult.module({setup(root) { ${way} }});`, {proposed: false, clear: false});
+      const listener = event => { if (event.source === widget.frame.contentWindow) widget.receive(event.data); };
+      addEventListener('message', listener);
+      widget.node.style.cssText = 'position:fixed;inset:0 auto auto 0;width:300px;height:200px';
+      document.body.append(widget.node);
+      return {name, widget, listener};
+    });
+    await new Promise(done => setTimeout(done, 3000));
+    return made.map(({name, widget, listener}) => { removeEventListener('message', listener); widget.node.remove(); return [name, widget.failed]; });
+  });
+  sink.close();
+  // Chrome opens the connection for one address before it asks the policy, and sends nothing over it.
+  ok('a module sends nothing to any address', visits.every(visit => visit === 'a connection') && visits.length < 4, visits);
+  ok('and one that tried to leave is shut', ['address', 'link', 'refresh'].every(way => ways.find(([name]) => name === way)[1] === 'Он пытался открыть другую страницу'), ways);
   const back = await panel.evaluate(async panel => {
     const place = panel.parentNode;
     panel.remove();
@@ -164,8 +213,12 @@ export default async (page, panel) => {
   ok('and listens once', back.listeners === 1, back);
   ok('a command goes to the entity that was touched', seen.calls.some(call => call.join() === 'toggle,light.a') && !seen.calls.some(call => call[1] === 'light.gone'), seen.calls);
   ok('one command goes to the whole list', seen.calls.some(call => call.join() === 'turn_off,light.a,light.c'), seen.calls);
-  ok('a blind moves at once, a gate asks', seen.calls.some(call => call[1] === 'cover.blind') && !seen.calls.some(call => call[1] === 'cover.gate') && seen.asked.length === 2 && seen.asked.includes('cover.gate: open cover. Выполнить?'), seen.asked);
+  ok('a blind moves at once, a gate asks', seen.calls.some(call => call[1] === 'cover.blind') && !seen.calls.some(call => call[1] === 'cover.gate') && seen.asked.length === 4 && seen.asked.includes('cover.gate: open cover. Выполнить?'), seen.asked);
   ok('a script nobody can vouch for asks too', seen.asked.some(text => text.startsWith('script.unknown')) && !seen.calls.some(call => call[1] === 'script.unknown'), seen.asked);
+  ok('a widget starts no other script, writes no picture and fills in no template', !seen.calls.some(([, id]) => ['script.harmless', 'camera.yard'].includes(id)) && !seen.calls.some(call => call.join() === 'turn_on,light.c'), seen.calls);
+  ok('a scene asks when nobody can vouch for it', seen.asked.some(text => text.startsWith('scene.night')) && !seen.calls.some(([, id]) => id === 'scene.night'), seen.asked);
+  ok('an address in a command is one from the layout', seen.calls.filter(([, id]) => id === 'media_player.hall').length === 1, seen.calls);
+  ok('a link in a to-do list is just a text', seen.calls.some(call => call.join() === 'add_item,todo.shop'), seen.calls);
   ok('a module gets a forecast and states, and no more', seen.all.join() === '[{"forecast":[1]},null,[[1000,"on"]],null]', seen.all);
   ok('up and down on a plain lamp are on and off', seen.calls.filter(call => call[1] === 'light.plain').map(call => call[0]).join() === 'turn_on,turn_off', seen);
   ok('a lock asks for its code unless Home Assistant has one', seen.codes.slice(0, 5).join() === 'asked,lock.a 1234,lock.known undefined,asked,lock.odd 1234', seen.codes);

@@ -12,17 +12,19 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
+import voluptuous as vol
 from homeassistant.components.automation import EVENT_AUTOMATION_RELOADED
 from homeassistant.components.automation.config import async_validate_config_item as valid_automation
 from homeassistant.components.automation.const import DATA_COMPONENT
 from homeassistant.components.automation.entity import AutomationEntity
-from homeassistant.components.script import DOMAIN as SCRIPTS, entities_in_script
+from homeassistant.components.script import DOMAIN as SCRIPTS
 from homeassistant.components.script.config import async_validate_config_item as valid_script
 from homeassistant.core import Context, Event, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import condition, entity_registry as er, issue_registry as ir
 from homeassistant.helpers.script import Script
 from homeassistant.helpers.script_variables import ScriptVariables
+from homeassistant.helpers.target import TargetSelection, async_extract_referenced_entity_ids
 from homeassistant.helpers.template import Template
 from homeassistant.util import slugify
 from homeassistant.util.file import write_utf8_file_atomic
@@ -53,6 +55,8 @@ OUTCOME = {
 }
 SECRET = re.compile(r".*(webhook_id|password|token|secret|api_key|pin|code|phone|email|address|authorization)", re.IGNORECASE)
 PERSONAL = re.compile(r"\w+://[^\s\"'<>]+|[\w.+-]+@[\w-]+\.[\w.]+|\+?\d[\d ()-]{8,}\d")
+CODE = re.compile(r"\d{4,8}")
+COMPARED = re.compile(r"""((?:==\s*|["']))(\d{4,8})(?!\d)(?=["']|\s*[^\d."'])""")
 HIDDEN = re.compile(r"«hidden \d+»")
 
 type House = dict[str, dict[str, Any]]
@@ -82,11 +86,11 @@ def _services(config: Any) -> set[str]:
 
 def _entities(config: Any) -> set[str]:
     return {
-        one.strip()
+        one.strip().lower()
         for key, value in _walk(config)
         if key in ("entity_id", "scene") and isinstance(value, str) and "{" not in value
         for one in value.split(",")
-        if ENTITY.fullmatch(one.strip())
+        if ENTITY.fullmatch(one.strip().lower())
     }
 
 
@@ -95,10 +99,13 @@ class Veil:
 
     def __init__(self) -> None:
         self.kept: list[Any] = []
+        self._keys: list[set[str]] = []
 
-    def _hide(self, text: Any) -> str:
+    def _hide(self, text: Any, key: str) -> str:
         if text not in self.kept:
             self.kept.append(text)
+            self._keys.append(set())
+        self._keys[self.kept.index(text)].add(key)
         return f"«hidden {self.kept.index(text)}»"
 
     def cover(self, value: Any, key: str = "") -> Any:
@@ -108,30 +115,44 @@ class Veil:
             return [self.cover(inner, key) for inner in value]
         if isinstance(value, (str, int)) and not isinstance(value, bool) and "{" not in str(value):
             if SECRET.fullmatch(key) or isinstance(value, int) and PERSONAL.fullmatch(str(value)):
-                return self._hide(value)
-        return PERSONAL.sub(lambda found: self._hide(found[0]), value) if isinstance(value, str) else value
+                return self._hide(value, key)
+            if key in ("state", "to", "from", "value") and isinstance(value, str) and CODE.fullmatch(value):
+                return self._hide(value, key)
+        if not isinstance(value, str):
+            return value
+        if "{" in value:
+            value = COMPARED.sub(lambda found: found[1] + self._hide(found[2], key), value)
+        return PERSONAL.sub(lambda found: self._hide(found[0], key), value)
 
     def mask(self, text: str) -> str:
         """The same for words of Home Assistant about the real thing."""
         for one in self.kept:
             if len(str(one)) > 3:
-                text = text.replace(str(one), self._hide(one))
+                text = text.replace(str(one), self._hide(one, ""))
         return self.cover(text)
 
-    def lift(self, value: Any) -> Any:
+    def lift(self, value: Any, key: str = "") -> Any:
         if isinstance(value, dict):
-            return {name: self.lift(inner) for name, inner in value.items()}
+            return {name: self.lift(inner, str(name)) for name, inner in value.items()}
         if isinstance(value, list):
-            return [self.lift(inner) for inner in value]
+            return [self.lift(inner, key) for inner in value]
         if not isinstance(value, str):
             return value
         whole = HIDDEN.fullmatch(value)
-        return self._known(whole) if whole else HIDDEN.sub(lambda found: str(self._known(found)), value)
+        real = self._known(whole, key) if whole else HIDDEN.sub(lambda found: str(self._known(found, key)), value)
+        again = Veil().cover(real, key)
+        for mark in HIDDEN.finditer(value):
+            if str(self._known(mark, key)) in str(again):
+                raise InvalidDashboard(f"{mark[0]} must stand as it stood, with nothing written around it")
+        return real
 
-    def _known(self, found: re.Match[str]) -> Any:
+    def _known(self, found: re.Match[str], key: str) -> Any:
         number = int(found[0][8:-1])
         if number >= len(self.kept):
             raise InvalidDashboard(f"{found[0]} stands for nothing; copy such marks as they are")
+        # Anywhere else, as in a name, it would be read back in the open.
+        if key not in self._keys[number]:
+            raise InvalidDashboard(f"{found[0]} may stand only under {', '.join(sorted(self._keys[number] - {''}))}, where it was, and not under {key!r}")
         return self.kept[number]
 
 
@@ -255,29 +276,88 @@ async def check(hass: HomeAssistant, house: Any, now: House) -> None:
                 need(hass.states.get(entity_id) is not None, f"{where}: there is no {entity_id}")
 
 
-def guarded(hass: HomeAssistant, house: House, scripts: list[str]) -> list[str]:
-    """Those of the scripts that move a door, so that a touch by chance does not."""
+def _members(config: Any) -> set[str]:
+    """The entities a scene is made of on the spot, which are not under `entity_id`."""
+    return {
+        str(one).lower()
+        for key, value in _walk(config)
+        if key in ("entities", "snapshot_entities") and isinstance(value, (dict, list))
+        for one in value
+        if ENTITY.fullmatch(str(one).lower())
+    }
+
+
+def _aimed(hass: HomeAssistant, config: Any) -> set[str] | None:
+    """The entities its actions reach by an area, a device or a label too. None when nobody can tell beforehand."""
+    found: set[str] = set()
+    for _, node in _walk(config):
+        if not isinstance(node, dict):
+            continue
+        if node.get("domain") in GUARDED and "device_id" in node:
+            return None
+        for service in _services({key: node.get(key) for key in ("action", "service", "service_template")}):
+            domain = service.split(".")[0]
+            if "{" in service or service == "conversation.process":
+                return None
+            if domain not in GUARDED | {"homeassistant", "script", "scene", "automation"}:
+                continue
+            aim: dict[str, list[str]] = {}
+            for key, value in _walk({key: node.get(key) for key in ("target", "data", "data_template", "entity_id")}):
+                if isinstance(value, (dict, list)) or value is None:
+                    continue
+                if key in ("target", "data", "data_template"):
+                    return None
+                if key in ("entity_id", "area_id", "floor_id", "label_id", "device_id"):
+                    if "{" in str(value):
+                        return None
+                    aim.setdefault(key, []).extend(one.strip() for one in str(value).split(","))
+            try:
+                aim["entity_id"] = er.async_validate_entity_ids(er.async_get(hass), aim.get("entity_id", []))
+            except vol.Invalid:
+                return None
+            reached = async_extract_referenced_entity_ids(hass, TargetSelection(aim))
+            hit = {one for one in reached.referenced | reached.indirectly_referenced if domain in ("homeassistant", one.split(".")[0])}
+            if domain in GUARDED and not hit:
+                return None
+            found |= hit
+    return found
+
+
+def guarded(hass: HomeAssistant, house: House, asked: list[str]) -> list[str]:
+    """Those of the scripts, scenes and automations that move a door, so that a touch by chance does not."""
 
     def risky(entity_id: str, seen: set[str]) -> bool:
         if entity_id in seen:
             return False
         seen.add(entity_id)
-        # What is proposed and what it replaces: until it is kept, both can be started.
-        config = house["scripts"].get(entity_id.removeprefix("script.")) or {}
-        there = hass.data[SCRIPTS].get_entity(entity_id)
-        services = _services(config) | _services(there and there.raw_config)
-        entities = _entities(config) | set(entities_in_script(hass, entity_id))
-        domains = {service.split(".")[0] for service in services}
-        if domains & (GUARDED - {"cover"}) or "cover" in domains and not any(one.startswith("cover.") for one in entities):
+        domain = entity_id.split(".")[0]
+        state = hass.states.get(entity_id)
+        if domain in GUARDED and not (domain == "cover" and state and state.attributes.get("device_class") in SHADES):
             return True
-        for entity_id in entities:
-            state = hass.states.get(entity_id)
-            shade = entity_id.startswith("cover.") and state and state.attributes.get("device_class") in SHADES
-            if entity_id.split(".")[0] in GUARDED and not shade:
+        # A scene or a group tells what it is made of.
+        entities = _entities({"entity_id": list(state.attributes.get("entity_id") or [])}) if state else set()
+        works: list[Any] = []
+        if domain == "script":
+            # What is proposed and what it replaces: until it is kept, both can be started.
+            works.append(house["scripts"].get(entity_id.removeprefix("script.")))
+            if there := hass.data[SCRIPTS].get_entity(entity_id):
+                works.append(there.raw_config)
+                if made := getattr(there, "script", None):
+                    works.append(made.sequence)
+        elif domain == "automation" and (there := hass.data[DATA_COMPONENT].get_entity(entity_id)):
+            if made := getattr(there, "action_script", None):
+                works.append(made.sequence)
+        for config in works:
+            services = _services(config)
+            aimed = _aimed(hass, config)
+            if aimed is None or {service.split(".")[0] for service in services} & (GUARDED - {"cover"}):
                 return True
-        return any(risky(one, seen) for one in entities | services if one.startswith("script."))
+            found = aimed | _entities(config) | _members(config) | {service for service in services if service.startswith("script.")}
+            # Turning an automation on or off starts nothing.
+            entities |= {one for one in found if not one.startswith("automation.") or "automation.trigger" in services}
+        return any(risky(one, seen) for one in entities)
 
-    return [entity_id for entity_id in scripts if risky(entity_id, set())]
+    return [entity_id for entity_id in asked if risky(entity_id, set())]
 
 
 class Told(Script):

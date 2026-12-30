@@ -47,18 +47,24 @@ lights blue"*. The change appears on the screen, marked as proposed, with two bu
 
 You need Home Assistant 2026.11 or newer.
 
-Pult installs through the **Marketplace**. That is the new name of HACS: since 2026.11 it is part of
+Pult is in the **Marketplace**. That is the new name of HACS: since 2026.11 it is part of
 Home Assistant and lives in **Settings → Marketplace**, no longer in the sidebar.
 
-1. Press the button and confirm. The first time, the Marketplace asks you to connect GitHub.
+1. Go to **Settings → Marketplace** and search for **Pult**, or press the button. The first time, the
+   Marketplace asks you to connect GitHub.
 
    [![Open Pult in the Marketplace of your Home Assistant.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=paradoxm&repository=pult&category=integration)
-
-   Or by hand: **Settings → Marketplace → Add from link**, paste `https://github.com/paradoxm/pult`.
-2. Adding it only puts it on the list. Open the page of Pult there and press **Install**.
+2. Open the page of Pult and press **Install**.
 3. **Settings → Devices & services → Add integration → Pult**, and confirm.
 4. Open **Pult** (**Пульт** when Home Assistant itself is in Russian) in the sidebar on the left. Reload the page if it is not there yet. Press the round
    AI button in the corner and say what to change.
+
+If the search does not find it:
+
+- **By link.** **Settings → Marketplace → Add from link**, paste `https://github.com/paradoxm/pult`, then go
+  on from step 2.
+- **By hand.** Copy `custom_components/pult` from the [latest release](https://github.com/paradoxm/pult/releases/latest)
+  to `config/custom_components`, restart Home Assistant and go on from step 3. Updates are then by hand too.
 
 ### Update
 

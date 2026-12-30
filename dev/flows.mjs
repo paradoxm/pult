@@ -101,7 +101,10 @@ export default async (page, panel) => {
   await ask('narrow the light');
   await panel.locator('[data-id=w3] > iframe').click({timeout: 4000, position: {x: 120, y: 250}});
   await page.waitForTimeout(600);
-  ok('and a proposed one controls nothing', (await state(bound)).state === 'off');
+  ok('and so does a proposed one, to be tried', (await state(bound)).state === 'on');
+  await ask('by itself');
+  await page.waitForTimeout(1500);
+  ok('but only under a finger, never by itself', (await state(bound)).state === 'on' && (await get()).proposal.modules.eager);
   await page.reload();
   await panel.locator('.spark.waiting').waitFor();
   ok('after a reload the window is closed and the button says a decision waits', !await panel.locator('section').isVisible());

@@ -1,6 +1,6 @@
 # Pult
 
-**A Home Assistant dashboard you change by talking to it.**
+**A Home Assistant dashboard you change by talking to it, and the automations behind it.**
 
 [![Coverage: at least 98 %](https://img.shields.io/badge/coverage-%E2%89%A5%2098%25-brightgreen)](https://github.com/paradoxm/pult/actions/workflows/validate.yaml)
 
@@ -9,6 +9,9 @@ https://github.com/user-attachments/assets/4d77c5f0-6cd8-4e9a-8dfa-5b16381eb8a6
 Press the AI button in the corner and type *"add a temperature graph for the bedroom"*, *"swap the music and the heating"* or *"make the
 lights blue"*. The change appears on the screen, marked as proposed, with two buttons: **Keep** and
 **Put back**. If there is no widget for what you want, the AI draws one.
+
+It makes automations the same way: *"a button that opens the gates and closes them in three minutes"*, *"turn the heating
+off when the bedroom window is open"*. You try them on the real devices first, then keep them or put everything back.
 
 > **Needs [AI Agent](https://github.com/paradoxm/ha-addon-ai-agent).** Pult has no AI of its own: every change you ask for
 > is made by this separate Home Assistant add-on, on your own Claude or Google subscription. Without it Pult still
@@ -35,6 +38,7 @@ lights blue"*. The change appears on the screen, marked as proposed, with two bu
 - **Another view for the phone**: *"on the phone show only the lights and the alarm"*.
 - **Tabs** at the top, at the bottom, on the left, or none.
 - **Everything on the page is a module**: one small JavaScript file that you or the AI can change.
+- **Automations and scripts**, made and changed in the same conversation. [How to try one](#automations).
 - **Undo.** The last 50 versions are kept; one round of editing by hand is one version.
 - **Show it.** Paste a screenshot with an arrow on it (Ctrl+V) or attach a picture: *"make this one smaller"*.
 - **Add while it works.** Send the next message without waiting: the AI takes it in as it goes, or right after.
@@ -94,21 +98,39 @@ asks the Supervisor for the add-on's address and this key by itself, and there i
 The model is `opus` by default, which always means the newest Claude Opus. Only administrators can
 change the dashboard.
 
+## Automations
+
+Ask for what should happen, with a button or by itself. Pult shows it in plain words, **When**, **If** and **Does**, and nothing is saved
+in Home Assistant yet.
+
+- **A button** of the new widget works at once: press it and watch each step, with what the device answered, and **Stop**.
+- **Do it now** runs the actions of an automation without waiting for its event.
+- **Try it** lets the automation wait for the real event. If it did not go on, Pult tells which condition was false. When it replaces an
+  automation you have, the old one is off meanwhile.
+- **Keep** saves the widget and its automation together, and they appear in **Settings → Automations & scenes**. **Put back** removes both and
+  turns the old automation on again. Undo works for both too.
+
+A try is real: gates open, locks turn. **Put back** stops what is still running, and does not close what was opened. The AI can change the automations and scripts made in
+the editor of Home Assistant. Those written by hand in other YAML files it does not see.
+
 ## Is it safe?
 
 A widget written by an AI is code, so Pult does not trust it.
 
 - Each module runs in its own sandboxed frame, with no access to the page, your session or the
   entities of other widgets. It sees and controls only the entities it is bound to.
-- While a change is only proposed, its widgets cannot control anything.
-- Locks, alarms, gates, garage doors, valves, sirens and lawn mowers ask you before every action. If your alarm has a code, the
+- While a change is only proposed, its widgets work only when you touch them, so that you can try them, and do nothing by themselves.
+- A proposed automation does nothing until you press **Try it**, **Do it now** or **Keep**. The AI cannot press them.
+- Locks, alarms, gates, garage doors, valves, sirens and lawn mowers ask you before every action, also when a button does it through a script. An automation you try or keep does not ask. If your alarm has a code, the
   panel asks for it and the module never sees it.
 - A module that breaks goes dark alone. The rest of the page and the **Put back** button keep working.
-- The AI edits a copy of the dashboard's files. It has no access to Home Assistant, its files or its
+- An automation cannot run shell commands, restart Home Assistant or control add-ons.
+- The AI edits copies of the dashboard's files and of your automations. It has no access to Home Assistant, its files or its
   secrets.
 
 Two things to know. With each request the AI provider receives the layout, and can look through the
-names, areas, current states and abilities of your entities, the conversation about the dashboard and the pictures you attach to it. And the sandbox blocks network requests, but a
+names, areas, current states and abilities of your entities, the automations and scripts made in the editor, the conversation about the dashboard and the pictures you attach to it. Webhook addresses,
+passwords, codes, phone numbers, e-mails and links in the automations are replaced by marks before they are sent. And the sandbox blocks network requests, but a
 hostile module could still try to open a web address from its own frame. Pult shuts such a module at
 once, yet that one address may already have been requested, so install modules only from people you
 trust.
@@ -122,11 +144,11 @@ dev/check_addon.sh   # finding the AI Agent add-on, needs Docker
 ```
 
 The throwaway home opens on `http://127.0.0.1:8124`, user `test`, password `test-only`. With it running, `dev/flows.mjs`,
-`dev/places.mjs`, `dev/frames.mjs`, `dev/troubles.mjs` and `dev/phone.mjs` try the dashboard in a browser (`node shot.mjs out.png 1400 900 places.mjs`),
-and `dev/check_server.py` tries what the server promises. Start the home afresh before each. GitHub runs them all for
+`dev/places.mjs`, `dev/frames.mjs`, `dev/troubles.mjs`, `dev/house.mjs` and `dev/phone.mjs` try the dashboard in a browser (`node shot.mjs out.png 1400 900 places.mjs`),
+and `dev/check_server.py` and `dev/check_home.py` try what the server promises. Start the home afresh before each. GitHub runs them all for
 every pull request.
 
-Together they must run at least 98 % of the lines of the server and of `panel.js`, or the pull request cannot be merged. To count
+Together they must run at least 98 % of the lines of the server, of `panel.js` and of `describe.js`, or the pull request cannot be merged. To count
 at home, set `COVER` to an empty folder before every command above, stop the home with `docker stop -t 40 pult-test`, then
 `COVERAGE_FILE=$COVER/python coverage combine`, `coverage report` and `node dev/coverage.mjs $COVER`. The modules inside the
 widgets are tried by the same checks and not counted.

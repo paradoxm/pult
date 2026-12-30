@@ -11,7 +11,7 @@ const WORDS = {
     absent: 'AI Agent is not connected', noKey: 'has no key', many: 'Up to 3 pictures at once', stopped: 'Stopped', shots: '▣ Pictures: 3', shot: '▣ Picture', nowhere: 'There is no page or window “nope”', mend: 'The module “clock” (widget w1) does not work', fix: 'Ask AI to fix it', tight: '“clock” does not fit: 40 px are cut off at the bottom'},
 };
 // Every code the server can answer with, taken from the server itself.
-const code = ['__init__', 'agent'].map(name => readFileSync(new URL(`../custom_components/pult/${name}.py`, import.meta.url), 'utf8')).join('\n');
+const code = ['__init__', 'agent', 'automate'].map(name => readFileSync(new URL(`../custom_components/pult/${name}.py`, import.meta.url), 'utf8')).join('\n');
 const CODES = new Set([...code.matchAll(/(?:send_error\([^,]+, |AgentError\(|"code": |_unsaved.*?send_error\([^,]+, )"(\w+)"/g), ...code.matchAll(/^    \("(\w+)", r"/gm)].map(([, name]) => name));
 // The panel itself never sends an empty request.
 CODES.delete('empty');
@@ -61,7 +61,7 @@ export default async (page, panel) => {
       await input.press('Enter');
       const text = await panel.locator('.log .error').last().innerText();
       const [letters, others] = w.lang === 'ru' ? [/[а-я]{4}/, /undefined|null/] : [/[a-z]{4}/, /undefined|null|[а-я]/i];
-      if (!letters.test(text) || others.test(text) || (text.includes('DETAIL') && !['failed', 'invalid'].includes(name))) say(`the error ${name} has words`, false, text);
+      if (!letters.test(text) || others.test(text) || (text.includes('DETAIL') && !['failed', 'invalid', 'home', 'untried'].includes(name))) say(`the error ${name} has words`, false, text);
     }
     say(`all ${CODES.size} errors have words`, CODES.size > 12, [...CODES]);
     await pretend('', {code: 'brand_new', message: 'Said by the server'});

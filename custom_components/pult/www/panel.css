@@ -59,6 +59,29 @@ section header { display: flex; align-items: center; justify-content: space-betw
 .choice { display: flex; gap: 8px; padding: 0 18px 12px; }
 .choice button { flex: 1; border-radius: 8px; border: 1px solid var(--dim); }
 .choice .keep { background: var(--ai); color: var(--bg); border-color: var(--ai); font-weight: 600; }
+small { font-size: 14px; color: var(--dim); }
+.house, .log ol { margin: 0; padding: 12px 0 0; border-top: 1px solid var(--off); display: flex; flex-direction: column; gap: 10px; }
+.name { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-size: 18px; }
+.name span { font-size: 14px; color: var(--ai); text-align: right; }
+.log dl { margin: 0; display: grid; grid-template-columns: 74px minmax(0, 1fr); gap: 8px 10px; }
+.log dt { color: var(--dim); }
+.log dd { margin: 0; display: flex; flex-direction: column; gap: 4px; }
+.log dd > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; overflow-wrap: anywhere; }
+.inner { flex: 1 0 100%; padding-left: 14px; border-left: 1px solid var(--off); }
+.raw code { font: 13px/1.35 monospace; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--light); }
+.yes { color: var(--ok); }
+.no, .log .bad b, .log .silent, .log .failed { color: var(--alarm); }
+.try, .halt { border: 1px solid var(--ai); border-radius: 8px; color: var(--ai); flex: none; }
+.halt { min-height: 56px; border-color: var(--alarm); color: var(--alarm); font-weight: 600; }
+.log ol { list-style: none; gap: 0; }
+.log li { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 0 6px; padding: 6px 0; }
+.log li:first-child { display: flex; justify-content: space-between; gap: 12px; }
+.log li small { grid-column: 2 / 4; }
+.log li:first-child small { text-align: right; }
+.log li i { font-style: normal; color: var(--ai); }
+.log .ok i, .log .sent i { color: var(--ok); }
+.log .silent i, .log .failed i, .log .silent small, .log .failed small { color: var(--alarm); }
+.log .wait, .log .skipped { color: var(--dim); }
 form { display: flex; border-top: 1px solid color-mix(in srgb, var(--ai) 45%, var(--bg)); padding: 4px; }
 form button { color: var(--ai); }
 .clip { flex: none; padding: 0; display: grid; place-items: center; }

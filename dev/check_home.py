@@ -1,0 +1,294 @@
+"""Automations and scripts from a proposal to an undo: uv run --with aiohttp python dev/check_home.py, on a fresh dev/run.sh."""
+
+import asyncio
+import json
+import sys
+
+import aiohttp
+
+from check_server import URL, Screen, failed, files, ok
+
+OLD = {
+    "alias": "Старая", "description": "Звонить +7 912 345-67-89",
+    "triggers": [{"trigger": "state", "entity_id": "switch.decorative_lights", "to": "off"}, {"trigger": "webhook", "webhook_id": "very-secret-hook", "local_only": True}],
+    "conditions": [], "actions": [{"action": "light.turn_on", "target": {"entity_id": "light.ceiling_lights"}}], "mode": "single", "variables": {"who": 79991234567},
+}
+
+
+async def main():
+    admin = json.load(open("/tmp/ha_tokens.json"))["access_token"]
+    head = {"Authorization": f"Bearer {admin}"}
+    async with aiohttp.ClientSession() as session:
+        screen = await Screen.open(session, admin)
+
+        async def state(entity_id):
+            return next((s for s in await screen("get_states") if s["entity_id"] == entity_id), {}).get("state")
+
+        async def act(service, entity_id):
+            domain, name = service.split(".")
+            await screen("call_service", domain=domain, service=name, service_data={"entity_id": entity_id})
+            await asyncio.sleep(0.4)
+
+        async def until(right, seconds=30):
+            for _ in range(seconds * 4):
+                data = await screen("pult/get")
+                if right(data):
+                    return data
+                await asyncio.sleep(0.25)
+            return data
+
+        async def ask(text):
+            await screen("pult/ask", text=text)
+            return await until(lambda data: not data["busy"])
+
+        def states(data, run=-1):
+            return [step["state"] for step in data["runs"][run]["steps"]] if data["runs"] else None
+
+        def yaml(name):
+            return files(f"cat ../{name}")
+
+        async def editor(kind, key, config=None):
+            url = f"{URL}/api/config/{kind}/config/{key}"
+            if config:
+                async with session.post(url, headers=head, json=config) as r:
+                    answer = await r.json()
+                await asyncio.sleep(1)
+                return answer
+            async with session.get(url, headers=head) as r:
+                return await r.json()
+
+        await editor("automation", "old_one", OLD)
+        old = next(s["entity_id"] for s in await screen("get_states") if s["attributes"].get("id") == "old_one")
+        before = yaml("automations.yaml"), yaml("scripts.yaml")
+        start = (await screen("pult/get"))["current"]
+
+        data = await ask("gates")
+        ok("a widget and what its buttons do are one proposal", data["proposal"] and set(data["proposal"]["home"]["scripts"]) == {"gates_open", "door_open"} and any(w["id"] == "gates" for w in data["proposal"]["layout"]["pages"][0]["widgets"]), data["talk"][-1])
+        ok("nothing of it is in Home Assistant yet", (yaml("automations.yaml"), yaml("scripts.yaml")) == before and await state("script.gates_open") is None)
+        ok("the panel is told to ask before a door moves", data["guarded"] == ["script.door_open", "script.gates_open"], data["guarded"])
+        await screen("pult/try", what="run", of="scripts/gates_open")
+        await screen("pult/try", what="run", of="scripts/gates_open")
+        data = await until(lambda data: states(data) and states(data)[2] == "now" and "ok" == states(data)[0])
+        ok("a try is real: the gates open, and it waits", await state("cover.garage_door") == "open" and states(data) == ["ok", "ok", "now", "wait"], data["runs"])
+        ok("a second touch does not start it twice", len(data["runs"]) == 1, len(data["runs"]))
+        await screen("pult/try", what="stop")
+        data = await until(lambda data: not data["runs"][-1]["going"])
+        ok("Stop stops, and the rest is not done", data["runs"][-1]["stopped"] and states(data)[3] == "skipped" and await state("cover.garage_door") == "open", data["runs"][-1])
+        await screen("pult/try", what="run", of="scripts/door_open")
+        data = await until(lambda data: not data["runs"][-1]["going"], 70)
+        ok("a lock that jams did not answer", states(data) == ["silent"] and data["runs"][-1]["steps"][0]["who"] == ["lock.poorly_installed_door"], data["runs"][-1])
+
+        data = await ask("gates, but faster, tell home")
+        told = data["talk"][-1]["text"]
+        ok("the AI that mends it knows how the try went", '"state": "silent"' in told and "lock.poorly_installed_door" in told, told[-900:])
+        ok("and starts from what was proposed", "gates_open" in told and "home.json:" in told)
+        ok("but not the numbers and keys of the home", "very-secret-hook" not in told and "912 345" not in told and "79991234567" not in told and "«hidden" in told, told[-900:])
+        await screen("pult/try", what="run", of="scripts/gates_open")
+        data = await until(lambda data: data["runs"] and not data["runs"][-1]["going"])
+        ok("the mended one closes the gates by itself", await state("cover.garage_door") == "closed" and states(data) == ["ok"] * 2 + ["sent", "ok"], data["runs"])
+        await screen("pult/decide", what="keep")
+        data = await screen("pult/get")
+        ok("Keep puts both in their places", await state("script.gates_open") == "off" and "gates" in data["current"]["modules"] and data["proposal"] is None, await state("script.gates_open"))
+        ok("a kept script is still asked about", data["guarded"] == ["script.door_open", "script.gates_open"], data["guarded"])
+        await act("script.turn_on", "script.gates_open")
+        await until(lambda data: False, 1)
+        ok("and Home Assistant itself runs it", await state("cover.garage_door") in ("open", "opening") and await state("script.gates_open") == "on")
+        await screen("pult/decide", what="undo")
+        data = await screen("pult/get")
+        ok("Undo takes both back", data["current"] == start and await state("script.gates_open") is None and yaml("scripts.yaml").strip() in ("", "{}"), yaml("scripts.yaml"))
+
+        await act("switch.turn_on", "switch.decorative_lights")
+        await act("switch.turn_on", "switch.ac")
+        data = await ask("window; change the old one")
+        ok("the old automation is shown beside the new", data["was"]["automations"]["old_one"]["alias"] == "Старая" and data["was"]["automations"]["window_heating"] is None, data["was"])
+        ok("its hidden key is back in its place", data["proposal"]["home"]["automations"]["old_one"]["triggers"][1]["webhook_id"] == "very-secret-hook" and "+7 912 345-67-89" in data["proposal"]["home"]["automations"]["old_one"]["description"] and data["proposal"]["home"]["automations"]["old_one"]["variables"]["who"] == 79991234567, data["proposal"]["home"])
+        await act("light.turn_on", "light.kitchen_lights")
+        await act("light.turn_off", "light.ceiling_lights")
+        await screen("pult/try", what="listen")
+        ok("while the new one is tried, the old one is silent", await state(old) == "off" and (await screen("pult/get"))["listening"])
+        await act("switch.turn_off", "switch.decorative_lights")
+        data = await until(lambda data: len(data["runs"]) == 2)
+        held = next((run for run in data["runs"] if run["of"] == "automations/window_heating"), {})
+        ok("it tells which condition held it", held.get("held") == 0 and await state("light.kitchen_lights") == "on", data["runs"])
+        await act("switch.turn_off", "switch.ac")
+        await act("switch.turn_on", "switch.decorative_lights")
+        await act("switch.turn_off", "switch.decorative_lights")
+        data = await until(lambda data: len(data["runs"]) == 4 and not any(run["going"] for run in data["runs"]))
+        ok("and works when the condition is right", await state("light.kitchen_lights") == "off" and await state("light.ceiling_lights") == "on" and [states(data, i) for i in (2, 3)] == [["ok"], ["ok"]], data["runs"])
+        await screen("pult/try", what="run", of="automations/window_heating")
+        data = await until(lambda data: len(data["runs"]) == 5 and not data["runs"][-1]["going"])
+        ok("its actions can be tried with no event", states(data) == ["ok"], data["runs"][-1])
+        await screen("pult/decide", what="revert")
+        await act("light.turn_on", "light.kitchen_lights")
+        await act("switch.turn_on", "switch.decorative_lights")
+        await act("switch.turn_off", "switch.decorative_lights")
+        data = await screen("pult/get")
+        ok("Put back leaves nothing at work and wakes the old one", await state(old) == "on" and await state("light.kitchen_lights") == "on" and not data["runs"] and not data["listening"])
+        ok("and the files as they were", yaml("automations.yaml") == before[0], yaml("automations.yaml"))
+
+        await ask("window; change the old one")
+        await screen("pult/try", what="listen")
+        [entry] = await screen("config_entries/get", domain="pult")
+        await screen("config_entries/disable", entry_id=entry["entry_id"], disabled_by="user")
+        ok("Pult turned off in the middle of a trial wakes the old one", await state(old) == "on")
+        await act("automation.turn_off", old)
+        files(f"echo '[\"{old}\"]' > replaced.json")
+        await screen("config_entries/disable", entry_id=entry["entry_id"], disabled_by=None)
+        for _ in range(20):
+            if "replaced.json" not in files("ls"):
+                break
+            await asyncio.sleep(0.5)
+        ok("and so does a start after the power went", await state(old) == "on" and "replaced.json" not in files("ls"))
+        await screen("pult/try", what="listen")
+        await screen("pult/decide", what="keep")
+        kept = await editor("automation", "old_one")
+        ok("a kept change is in the editor of Home Assistant, and at work", kept["alias"] == "Старая, поправленная" and await state(old) == "on" and await state("automation.window_heating") == "on", kept)
+        mine = {**OLD, "alias": "Моя"}
+        await editor("automation", "old_one", mine)
+        await screen("pult/decide", what="undo")
+        ok("Undo leaves alone what the person has changed since", (await editor("automation", "old_one"))["alias"] == "Моя" and await state("automation.window_heating") is None, yaml("automations.yaml"))
+        await ask("drop the old one")
+        await screen("pult/decide", what="keep")
+        ok("an automation can be removed", await state(old) is None and "Моя" not in yaml("automations.yaml"))
+        await screen("pult/decide", what="undo")
+        ok("and comes back whole", (await editor("automation", "old_one"))["triggers"] == mine["triggers"])
+
+        for name, action, word in (
+            ("an entity that is not there", {"action": "light.turn_on", "target": {"entity_id": "light.nowhere"}}, "light.nowhere"),
+            ("a command to the system", {"action": "shell_command.wipe"}, "not allowed"),
+            ("the same in capitals", {"action": "Shell_Command.wipe"}, "not allowed"),
+            ("the same under an old name", {"service_template": "shell_command.wipe"}, "home.json"),
+            ("an update of the system", {"action": "update.install", "target": {"entity_id": "update.demo_update_no_update"}}, "not allowed"),
+            ("a restart", {"action": "homeassistant.restart"}, "not allowed"),
+            ("an action hidden in a template", {"action": "{{ 'lock.unlock' }}"}, "plainly"),
+            ("a mark that hides nothing", {"action": "persistent_notification.create", "data": {"message": "«hidden 99»"}}, "stands for nothing"),
+            ("what Home Assistant cannot read", {"delay": "soon"}, "home.json"),
+        ):
+            data = await ask("wrong home " + json.dumps(action))
+            ok(f"{name} goes back to the AI", data["proposal"] and list(data["proposal"]["home"]["scripts"]) == ["good"] and word in data["talk"][-1]["text"], data["talk"][-1])
+            await screen("pult/decide", what="revert")
+
+        lamp = {"entity_id": "light.bed_light"}
+        await ask("exactly " + json.dumps({
+            "scripts": {
+                "broken": {"alias": "Broken", "sequence": [{"action": "light.turn_on", "target": lamp}, {"action": "light.turn_on", "target": lamp, "data": {"brightness": "much"}}, {"delay": 1}]},
+                "again": {"alias": "Again", "mode": "restart", "sequence": [{"delay": 30}]},
+            },
+            "automations": {"strange": {"alias": "Strange", "triggers": [{"trigger": "state", "entity_id": "switch.decorative_lights"}],
+                "conditions": [{"condition": "numeric_state", "entity_id": "switch.ac", "above": 1}], "actions": [{"action": "light.turn_off", "target": lamp}]}},
+        }))
+        await screen("pult/try", what="run", of="scripts/broken")
+        data = await until(lambda data: data["runs"] and not data["runs"][-1]["going"])
+        ok("a step that failed says why, and the rest is not done", states(data) == ["ok", "failed", "skipped"] and "brightness" in data["runs"][-1]["steps"][1]["why"], data["runs"][-1])
+        await screen("pult/try", what="run", of="scripts/again")
+        await screen("pult/try", what="run", of="scripts/again")
+        data = await until(lambda data: len(data["runs"]) == 3 and not data["runs"][1]["going"])
+        ok("what is made to start anew does", data["runs"][1].get("stopped") and data["runs"][2]["going"], data["runs"])
+        await screen("pult/try", what="stop")
+        await screen("pult/try", what="listen")
+        await act("switch.toggle", "switch.decorative_lights")
+        data = await until(lambda data: len(data["runs"]) == 4)
+        ok("a condition that makes no sense holds the automation", data["runs"][-1].get("held") == 0 and await state("light.bed_light") == "on", data["runs"][-1])
+        await ask("window")
+        data = await screen("pult/get")
+        ok("a new version waits for a touch of its own", not data["listening"] and data["proposal"])
+        await screen("pult/try", what="listen")
+        await act("switch.turn_off", "switch.ac")
+        await act("switch.turn_on", "switch.decorative_lights")
+        await act("light.turn_on", "light.kitchen_lights")
+        await act("switch.turn_off", "switch.decorative_lights")
+        ok("and then it is the new one that works", await state("light.kitchen_lights") == "off" and (await screen("pult/get"))["listening"])
+        await screen("pult/try", what="quiet")
+        await act("light.turn_on", "light.kitchen_lights")
+        await act("switch.turn_on", "switch.decorative_lights")
+        await act("switch.turn_off", "switch.decorative_lights")
+        ok("and nothing works after the try is ended", await state("light.kitchen_lights") == "on" and (await screen("pult/get"))["proposal"])
+        await screen("pult/decide", what="revert")
+
+        await screen("pult/ask", text="gates")
+        await until(lambda data: not data["busy"])
+        await screen("pult/try", what="run", of="scripts/gates_open")
+        await until(lambda data: states(data) and states(data)[2] == "now")
+        await screen("pult/decide", what="keep")
+        data = await screen("pult/get")
+        ok("Keep in the middle of a run lets it finish, and it can still be stopped", data["runs"] and data["runs"][0]["going"], data["runs"])
+        await screen("pult/try", what="stop")
+        await screen("pult/decide", what="undo")
+        await ask("gates, but faster")
+        await screen("pult/try", what="run", of="scripts/gates_open")
+        await until(lambda data: states(data) and states(data)[2] == "now")
+        await screen("pult/decide", what="revert")
+        await asyncio.sleep(3)
+        ok("Put back stops what is running", await state("cover.garage_door") == "open" and not any(run["going"] for run in (await screen("pult/get"))["runs"]))
+
+        def script(*actions):
+            return {"alias": "x", "sequence": list(actions)}
+
+        data = await ask("with a button, exactly " + json.dumps({"scripts": {"outer": script({"action": "script.turn_on", "target": {"entity_id": "script.inner"}}), "inner": script({"action": "lock.lock", "target": {"entity_id": "lock.front_door"}})}}))
+        ok("a door behind another script is asked about", data["guarded"] == ["script.outer"], data["guarded"])
+        await screen("pult/decide", what="revert")
+        data = await ask("with a button, exactly " + json.dumps({"scripts": {"outer": script({"action": "cover.open_cover", "target": {"area_id": "garage"}})}}))
+        ok("and gates named by their place", data["guarded"] == ["script.outer"], data["guarded"])
+        await screen("pult/decide", what="revert")
+
+        plain = {"alias": "Twin", "triggers": [{"trigger": "state", "entity_id": "switch.decorative_lights"}], "conditions": [], "actions": []}
+        await ask("exactly " + json.dumps({"automations": {"twin": {**plain, "id": "old_one"}}}))
+        answer = await screen("pult/decide", what="keep")
+        ok("a copied id does not touch the one it was copied from", answer is None and await state("automation.twin") == "on" and yaml("automations.yaml").count("id: old_one") == 1, [answer, yaml("automations.yaml")])
+        await screen("pult/decide", what="undo")
+        ok("and its undo takes it away", await state("automation.twin") is None and yaml("automations.yaml").count("id: old_one") == 1, yaml("automations.yaml"))
+
+        await ask("change the old one")
+        await editor("automation", "old_one", {**mine, "alias": "Newer"})
+        answer = await screen("pult/decide", what="keep")
+        ok("Keep does not lose what the person changed after the AI had read it", answer.get("code") == "newer" and (await editor("automation", "old_one"))["alias"] == "Newer", answer)
+        await screen("pult/decide", what="revert")
+
+        await ask("window; drop the old one")
+        await screen("pult/try", what="listen")
+        await screen("pult/decide", what="keep")
+        await screen("pult/decide", what="undo")
+        back = next((s for s in await screen("get_states") if s["attributes"].get("id") == "old_one"), {})
+        ok("one that was off for a try and removed comes back turned on", back.get("state") == "on", back)
+
+        await ask("window")
+        await screen("pult/decide", what="keep")
+        versions = (await screen("pult/get"))["versions"]
+        files("cp ../scripts.yaml /tmp/s.yaml; echo 'x: !secret y' > ../scripts.yaml")
+        answer = await screen("pult/decide", what="undo")
+        data = await screen("pult/get")
+        ok("an undo that cannot take back the automation takes back nothing", answer.get("code") == "home" and data["versions"] == versions and await state("automation.window_heating") == "on", answer)
+        data = await ask("add a moon")
+        ok("files Pult cannot read do not stop the dashboard", any(w["id"] == "moon" for w in data["proposal"]["layout"]["pages"][0]["widgets"]), data["talk"][-1])
+        await screen("pult/decide", what="revert")
+        data = await ask("gates")
+        ok("and the AI is told why there can be no automation", "cannot be read" in data["talk"][-1]["text"], data["talk"][-1])
+        await screen("pult/decide", what="revert")
+        files("cp /tmp/s.yaml ../scripts.yaml")
+        await screen("pult/decide", what="undo")
+        ok("later the same undo works", await state("automation.window_heating") is None)
+
+        await ask("gates; window")
+        files("cp ../configuration.yaml /tmp/c.yaml; sed -i '/automations.yaml/d' ../configuration.yaml")
+        answer = await screen("pult/decide", what="keep")
+        ok("when one half is not taken, the other does not stay", answer.get("code") == "home" and await state("script.gates_open") is None and "gates_open" not in yaml("scripts.yaml"), answer)
+        files("cp /tmp/c.yaml ../configuration.yaml")
+        await screen("call_service", domain="automation", service="reload", service_data={})
+        await screen("pult/decide", what="revert")
+
+        await ask("gates")
+        files("cp ../configuration.yaml /tmp/c.yaml; sed -i '/scripts.yaml/d' ../configuration.yaml")
+        answer = await screen("pult/decide", what="keep")
+        data = await screen("pult/get")
+        ok("a home that does not read the file is told so, and nothing is half kept", answer.get("code") == "home" and data["proposal"] and data["current"] == start and yaml("scripts.yaml").strip() in ("", "{}"), [answer, yaml("scripts.yaml")])
+        files("cp /tmp/c.yaml ../configuration.yaml")
+        files("touch history/new")
+        answer = await screen("pult/decide", what="keep")
+        files("rm history/new")
+        ok("a full disk leaves neither half", answer.get("code") == "unsaved" and await state("script.gates_open") is None, answer)
+        await screen("pult/decide", what="revert")
+        ok("what is not proposed any more cannot be run", (await screen("pult/try", what="run", of="scripts/gates_open")).get("code") == "gone")
+    sys.exit(bool(failed))
+
+
+asyncio.run(main())

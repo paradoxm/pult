@@ -20,9 +20,10 @@ from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.start import async_at_started
 from homeassistant.loader import async_get_integration
 
-from . import addon, home
+from . import addon, automate, home
 from .agent import GUIDE, Agent, AgentError, merge
 from .const import CONF_AGENT, CONF_MODEL, CONF_TOKEN, CONF_URL, DEFAULT_AGENT, DEFAULT_MODEL, DOMAIN
 from .workspace import STYLE, InvalidDashboard, Workspace, check_fields, revision
@@ -60,6 +61,7 @@ class Pult:
         self.agent: Agent | None = None
         self.found: tuple[str, str] | None = None
         self.search: asyncio.Task[Any] | None = None
+        self.trial = automate.Trial(hass, Path(hass.config.path("pult")) / "replaced.json", self.tell)
 
     def tell(self, event: dict[str, Any]) -> None:
         for listener in list(self.hass.data[DOMAIN]):
@@ -96,8 +98,15 @@ class Pult:
             self.search.add_done_callback(lambda _: self.found and self.tell({"type": "changed"}))
         async with self.lock:
             files = await self.hass.async_add_executor_job(read)
+        proposal = files["proposal"]
+        if proposal:
+            proposal.setdefault("home", automate.nothing())
         return {
             **files,
+            "was": proposal["note"].get("home") if proposal else None,
+            "runs": list(self.trial.runs),
+            "listening": self.trial.listening,
+            "guarded": automate.guarded(self.hass, (proposal or {}).get("home") or automate.nothing(), [files["current"]["layout"], proposal and proposal["layout"]]),
             "ai": bool(found and found[1]),
             "token_missing": bool(found and not found[1]),
             "busy": self.task is not None,
@@ -107,6 +116,14 @@ class Pult:
             "talk": list(self.talk),
             "queued": [line for line, *_ in self.queue],
         }
+
+    def tried(self) -> str:
+        """How the proposal did when the person tried it, for the AI that is to mend it."""
+        lines = [
+            json.dumps({key: run[key] for key in ("of", "held", "stopped", "steps") if key in run}, ensure_ascii=False)
+            for run in self.trial.runs
+        ]
+        return "What happened when the user tried it, oldest first (`held`: the condition of that number was false):\n" + "\n".join(lines) + "\n\n" if lines else ""
 
     async def remember(self) -> None:
         try:
@@ -215,8 +232,16 @@ class Pult:
         # A request made over a proposal refines it: "now make it blue".
         async with self.lock:
             base = await run(self.files.load_proposal)
-            refines = base.pop("note")["asked"] if base else []
+            note = base.pop("note") if base else {}
+            refines = note.get("asked", [])
             base = base or await run(self.files.load)
+        base.setdefault("home", automate.nothing())
+        unread = None
+        try:
+            now = await run(automate.read, self.hass.config.config_dir)
+        except HomeAssistantError as err:
+            now, unread = automate.nothing(), err
+        veil = automate.Veil()
         items, able = home.entities(self.hass, service=True), home.abilities(self.hass)
         before = self.before()
         known = {state.entity_id for state in self.hass.states.async_all()}
@@ -230,6 +255,12 @@ class Pult:
                 "style.md": dashboard.get("style") or STYLE.read_text("utf-8"),
                 "entities.json": lines(items),
                 "attributes.json": lines(able),
+                "HOME.md": (HERE / "HOME.md").read_text("utf-8"),
+                "home.json": json.dumps(veil.cover(dashboard["home"]), ensure_ascii=False, indent=1),
+                **{
+                    f"{kind}.json": lines([{"id": key, **veil.cover(config)} for key, config in items.items()])
+                    for kind, items in now.items()
+                },
                 **{f"modules/{name}.js": source for name, source in modules.items()},
             }
 
@@ -245,7 +276,8 @@ class Pult:
                 + (waiting if refines else "")
                 + f"layout.json:\n{files['layout.json']}\n\ntheme.json:\n{files['theme.json']}\n\n"
                 f"style.md:\n{files['style.md']}\n\n"
-                f"The page on screen: {page or 'unknown'}{size}{window}\nThe user asks:\n"
+                + (f"home.json:\n{files['home.json']}\n\n{veil.mask(self.tried())}" if any(base["home"].values()) else "")
+                + f"The page on screen: {page or 'unknown'}{size}{window}\nThe user asks:\n"
                 + "\n".join(line["text"] + self.shown(line) for line in self.lines)
             )
 
@@ -253,14 +285,30 @@ class Pult:
             self.said, self.paused = said, paused
             self.tell({"type": "progress", "text": said, "paused": paused})
 
-        def accept(written: dict[str, str]) -> dict[str, Any]:
+        async def accept(written: dict[str, str]) -> dict[str, Any]:
+            made = await run(put_together, written)
+            if unread and any(made["home"].values()):
+                raise InvalidDashboard(f"the automations of this home cannot be read, so leave home.json empty and tell the user: {unread}")
+            await automate.check(self.hass, made["home"], now)
+            return made
+
+        def put_together(written: dict[str, str]) -> dict[str, Any]:
             if not written:
                 raise InvalidDashboard("no file was written to out/")
             try:
                 made = merge(base, written)
             except ValueError as err:
                 raise InvalidDashboard(f"a file is not valid JSON: {err}") from err
-            self.files.check(made, known)
+            house = made["home"]
+            if not isinstance(house, dict) or not all(isinstance(items, dict) for items in house.values()):
+                raise InvalidDashboard('home.json must be {"scripts": {}, "automations": {}}, each an object by id')
+            made["home"] = house = {**automate.nothing(), **veil.lift(house)}
+            new = {f"{domain}.{key}" for kind, (domain, _) in automate.KINDS.items() for key in house[kind]}
+            for config in house["automations"].values():
+                if isinstance(config, dict):
+                    # The id is the key. One inside would win over it in the file.
+                    config.pop("id", None)
+            self.files.check(made, known | new)
             check_fields(made["layout"], base["layout"])
             return made
 
@@ -268,7 +316,7 @@ class Pult:
             request(files), guide, files, dict(self.pictures), progress
         )
         try:
-            made = await run(accept, written)
+            made = await accept(written)
         except InvalidDashboard as err:
             if not written:
                 # Nothing to change, or a question back: what it says is the answer.
@@ -281,15 +329,20 @@ class Pult:
             tried = {**tried, **written}
             again = (
                 f"{request(tried)}\n\nThese files already hold your previous attempt. It was refused: "
-                f"{err}. Correct it."
+                f"{veil.mask(str(err))}. Correct it."
             )
             said, more = await agent.change(again, guide, tried, dict(self.pictures), progress)
             written = {**written, **more}
-            made = await run(accept, written)
+            made = await accept(written)
+        # As the first proposal found them: whatever the person changes meanwhile, Keep is not to lose it.
+        found = {
+            kind: {key: note.get("home", {}).get(kind, {}).get(key, now[kind].get(key)) for key in made["home"][kind]}
+            for kind in automate.KINDS
+        }
         asked = [*refines, *(line["text"] for line in self.lines)]
         async with self.lock:
             writing = asyncio.ensure_future(
-                run(self.files.propose, made, {"asked": asked, "said": said})
+                run(self.files.propose, made, {"asked": asked, "said": said, "home": found})
             )
             try:
                 await asyncio.shield(writing)
@@ -297,6 +350,9 @@ class Pult:
                 # A thread cannot be stopped, and nobody may read what it has half written.
                 await writing
                 raise
+            # What is new waits for a touch of its own.
+            await self.trial.quiet()
+            self.trial.forget()
         return said
 
 
@@ -310,6 +366,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: PultEntry) -> bool:
         await hass.async_add_executor_job(pult.files.create, layout)
     pult.talk.extend(await hass.async_add_executor_job(pult.files.load_talk))
     entry.runtime_data = pult
+    # A restart in the middle of a trial: what it had silenced speaks again.
+    async def wake(_: HomeAssistant) -> None:
+        await pult.trial.restore()
+
+    entry.async_on_unload(async_at_started(hass, wake))
 
     if DOMAIN not in hass.data:
         # Kept apart from the entry: open screens stay subscribed when the settings change.
@@ -317,7 +378,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: PultEntry) -> bool:
         await hass.http.async_register_static_paths(
             [StaticPathConfig("/pult_static", str(HERE / "www"), False)]
         )
-        for command in (ws_get, ws_subscribe, ws_ask, ws_stop, ws_decide, ws_save):
+        for command in (ws_get, ws_subscribe, ws_ask, ws_stop, ws_decide, ws_save, ws_try):
             websocket_api.async_register_command(hass, command)
 
     version = (await async_get_integration(hass, DOMAIN)).version
@@ -341,6 +402,7 @@ async def _reload(hass: HomeAssistant, entry: PultEntry) -> None:
 
 async def async_unload_entry(hass: HomeAssistant, entry: PultEntry) -> bool:
     async_remove_panel(hass, "pult")
+    await entry.runtime_data.trial.close()
     return True
 
 
@@ -372,7 +434,7 @@ async def ws_get(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -> N
     try:
         found = await _pult(hass).snapshot()
         if not connection.user.is_admin:
-            found.update(talk=[], queued=[], said="", paused=None, proposal=None)
+            found.update(talk=[], queued=[], said="", paused=None, proposal=None, was=None, runs=[])
         connection.send_result(msg["id"], found)
     except (OSError, ValueError) as err:
         _LOGGER.warning("The dashboard cannot be read: %s", err)
@@ -386,7 +448,7 @@ def ws_subscribe(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -> N
 
     @callback
     def listener(event: dict[str, Any]) -> None:
-        if event["type"] == "progress" and not connection.user.is_admin:
+        if event["type"] in ("progress", "runs") and not connection.user.is_admin:
             return
         connection.send_message(websocket_api.event_message(msg["id"], event))
 
@@ -438,25 +500,68 @@ async def ws_decide(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -
         connection.send_error(msg["id"], "busy", "A change is under way")
         return
 
-    def decide() -> bool:
-        if msg["what"] == "undo" and not pult.files.undo():
-            return False
+    run = hass.async_add_executor_job
+
+    async def decide() -> bool | None:
+        if msg["what"] == "undo":
+            try:
+                now = await run(pult.files.load)
+            except (OSError, ValueError):
+                # An undo is also the way out of a damaged dashboard.
+                now = None
+            if not (undone := await run(pult.files.undo)):
+                return False
+            if house := undone.get("home"):
+                try:
+                    await automate.apply(hass, house["back"], house["made"])
+                except (OSError, HomeAssistantError):
+                    if now:
+                        await run(pult.files.save, now, True, house)
+                    raise
         if msg["what"] == "keep" and pult.files.proposal.exists():
-            if not (proposal := pult.files.load_proposal()):
+            if not (proposal := await run(pult.files.load_proposal)):
                 raise OSError("the proposal cannot be read")
-            proposal.pop("note")
-            pult.files.save(proposal)
-        pult.files.drop_proposal()
+            found = proposal.pop("note").get("home") or automate.nothing()
+            house = {**automate.nothing(), **proposal.pop("home", {})}
+            await run(pult.files.check, proposal)
+            back = None
+            if any(house.values()):
+                there = await run(automate.read, hass.config.config_dir)
+                if any(there[kind].get(key) != found[kind].get(key) for kind in automate.KINDS for key in house[kind]):
+                    connection.send_error(msg["id"], "newer", "An automation was changed after this was proposed")
+                    return None
+                await automate.check(hass, house, there)
+                # First the old ones as they were: an undo brings them back in the state they leave in.
+                await pult.trial.quiet()
+                back = await automate.apply(hass, house)
+            try:
+                await run(pult.files.save, proposal, True, {"back": back, "made": house} if back else None)
+            except OSError:
+                if back:
+                    await automate.apply(hass, back)
+                raise
+        # What was replaced speaks again: the new one under its name, or the old one.
+        await pult.trial.quiet()
+        if msg["what"] == "revert":
+            await pult.trial.stop()
+        pult.trial.forget()
+        await run(pult.files.drop_proposal)
         return True
 
     try:
         async with pult.lock:
-            done = await hass.async_add_executor_job(decide)
+            done = await decide()
     except InvalidDashboard as err:
         connection.send_error(msg["id"], "invalid", str(err))
         return
+    except HomeAssistantError as err:
+        _LOGGER.error("The automations are not saved", exc_info=err)
+        connection.send_error(msg["id"], "home", str(err))
+        return
     except (OSError, ValueError) as err:
         _unsaved(connection, msg, err)
+        return
+    if done is None:
         return
     if not done:
         connection.send_error(msg["id"], "nothing", "There is no earlier version")
@@ -509,3 +614,40 @@ async def ws_save(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -> 
         return
     connection.send_result(msg["id"], {"revision": saved})
     pult.tell({"type": "changed"})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "pult/try",
+        vol.Required("what"): vol.In(["run", "stop", "listen", "quiet"]),
+        vol.Optional("of", default=""): str,
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_try(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -> None:
+    """The proposed scripts and automations, for real and before they are kept."""
+    pult = _pult(hass)
+    trial = pult.trial
+    try:
+        if msg["what"] == "stop":
+            await trial.stop(msg["of"] or None)
+        elif msg["what"] == "quiet":
+            async with pult.lock:
+                await trial.quiet()
+        else:
+            async with pult.lock:
+                proposal = await hass.async_add_executor_job(pult.files.load_proposal)
+                house = {**automate.nothing(), **(proposal or {}).get("home", {})}
+                kind, _, key = msg["of"].partition("/")
+                if msg["what"] == "listen":
+                    await trial.listen(house)
+                elif config := house.get(kind, {}).get(key):
+                    await trial.run(kind, key, config, connection.context(msg))
+                else:
+                    connection.send_error(msg["id"], "gone", "This is not proposed any more")
+                    return
+    except (OSError, HomeAssistantError, InvalidDashboard) as err:
+        connection.send_error(msg["id"], "untried", str(err))
+        return
+    connection.send_result(msg["id"])

@@ -319,7 +319,7 @@ def check_module(name: str, source: str) -> None:
 
 
 def _read(folder: Path) -> dict[str, Any]:
-    style = folder / "style.md"
+    style, home = folder / "style.md", folder / "home.json"
     theme = json.loads((folder / "theme.json").read_text("utf-8"))
     if isinstance(theme, dict):
         # The panel cannot do without any of these, whoever dropped one.
@@ -330,6 +330,7 @@ def _read(folder: Path) -> dict[str, Any]:
         "layout": json.loads((folder / "layout.json").read_text("utf-8")),
         "theme": theme,
         "modules": {p.stem: p.read_text("utf-8") for p in sorted(folder.glob("modules/*.js"))},
+        **({"home": json.loads(home.read_text("utf-8"))} if home.is_file() else {}),
     }
 
 
@@ -358,6 +359,8 @@ def _write(folder: Path, dashboard: dict[str, Any], note: dict[str, Any] | None 
         _put(fresh / "style.md", dashboard["style"])
     for name, source in dashboard["modules"].items():
         _put(fresh / "modules" / f"{name}.js", source)
+    if "home" in dashboard:
+        _put(fresh / "home.json", json.dumps(dashboard["home"], ensure_ascii=False, indent=1))
     if note is not None:
         _put(fresh / "note.json", json.dumps(note, ensure_ascii=False))
     shutil.rmtree(old, ignore_errors=True)
@@ -447,8 +450,11 @@ class Workspace:
             self.proposal.rename(gone)
         shutil.rmtree(gone, ignore_errors=True)
 
-    def save(self, dashboard: dict[str, Any], keep: bool = True) -> None:
-        """Make it the dashboard and, unless told otherwise, keep the one it replaces."""
+    def save(self, dashboard: dict[str, Any], keep: bool = True, home: dict[str, Any] | None = None) -> None:
+        """Make it the dashboard and, unless told otherwise, keep the one it replaces.
+
+        `home` is what takes back the automations that came with it, for the day of an undo.
+        """
         self.check(dashboard)
         if not keep:
             _write(self.current, dashboard)
@@ -459,12 +465,15 @@ class Workspace:
         fresh = self.history / "new"
         shutil.rmtree(fresh, ignore_errors=True)
         shutil.copytree(self.current, fresh)
+        if home:
+            _put(fresh / "home.json", json.dumps(home, ensure_ascii=False))
         fresh.rename(self.history / str(versions[-1] + 1 if versions else 1))
         for stale in versions[: max(0, len(versions) + 1 - KEEP_VERSIONS)]:
             shutil.rmtree(self.history / str(stale), ignore_errors=True)
         _write(self.current, dashboard)
 
-    def undo(self) -> bool:
+    def undo(self) -> dict[str, Any] | None:
+        """The version before is back. Returns it, or None when there is none."""
         passed = []
         for version in reversed(self.versions()):
             last = self.history / str(version)
@@ -474,8 +483,8 @@ class Workspace:
             except (FileNotFoundError, ValueError) as err:
                 _LOGGER.warning("The damaged version %s is passed over: %s", version, err)
                 continue
-            _write(self.current, dashboard)
+            _write(self.current, {key: part for key, part in dashboard.items() if key != "home"})
             for folder in passed:
                 shutil.rmtree(folder, ignore_errors=True)
-            return True
-        return False
+            return dashboard
+        return None

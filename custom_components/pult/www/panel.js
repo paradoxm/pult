@@ -1,6 +1,8 @@
 const VERSION = new URL(import.meta.url).search;
 const RUNTIME = fetch(new URL('runtime.js' + VERSION, import.meta.url)).then(r => (r.ok ? r.text() : Promise.reject(r.status)));
 
+const DESCRIBE = import(new URL('describe.js' + VERSION, import.meta.url).href);
+
 // The frames have no network, so the font goes in as data; the panel itself needs it in the document.
 const FONT = Promise.all(['normal', 'italic'].map(async style => {
   const file = await fetch(new URL(`fonts/exo2${style === 'italic' ? '-Italic' : ''}.woff2${VERSION}`, import.meta.url));
@@ -20,6 +22,8 @@ const WORDS = {
     mend: (name, id, error) => `The module “${name}” (widget ${id}) does not work: ${error}. Fix it.`,
     gone: 'The file of this widget is missing', left: 'It tried to open another page', nowhere: id => `There is no page or window “${id}”`,
     lost: 'No connection to Home Assistant', reload: 'Reload the page', former: 'Put back the version before',
+    home: {when: 'When', cond: 'If', does: 'Does', holds: {true: 'now yes', false: 'now no'}, run: '▶ Do it now', listen: 'Try it', quiet: 'Trying: turn off', touch: 'Touch a button of the widget: it works for real', silent: who => `The command is sent, no answer: ${who}`,
+      sent: 'Sent, no way to check', asked: 'Sent, waiting for the device', ok: 'Confirmed by the device', skipped: 'Not done', going: 'at work', held: 'Did not go on: a condition is false', gone: 'Will be removed', changed: 'was', fresh: 'new', whole: 'Done', part: 'Not all of it', stopped: 'Stopped', halted: 'Ended early', waits: 'Trying: make it happen, or press “Do it now”', off: 'The old one is off while you try', sec: 's'},
     errors: {
       absent: 'AI Agent is not connected. Install the add-on, or enter its address in the settings of the Pult integration',
       offline: 'AI Agent does not answer. Check that the add-on is running, then ask again',
@@ -34,7 +38,9 @@ const WORDS = {
       internal: 'It did not work. The details are in the Home Assistant log',
       unsaved: 'Could not save. Check that Home Assistant has free disk space; the details are in its log',
       unreadable: 'The files in config/pult may be damaged. Put back the version before, or restore this folder from a backup',
-      nothing: 'There is no earlier version',
+      nothing: 'There is no earlier version', gone: 'This is not proposed any more',
+      newer: 'You changed this automation after the AI had read it. Put the proposal back and ask again',
+      home: text => `The automations are not saved: ${text}`, untried: text => `It could not be tried: ${text}`,
       invalid: text => `Such a dashboard cannot be saved: ${text}`,
       busy: 'The AI is changing the dashboard. Go on when it is done',
       decide: 'First decide whether to keep the proposed change',
@@ -53,6 +59,8 @@ const WORDS = {
     mend: (name, id, error) => `Модуль «${name}» (виджет ${id}) не работает: ${error}. Почини его.`,
     gone: 'Нет файла этого виджета', left: 'Он пытался открыть другую страницу', nowhere: id => `Нет страницы или окна «${id}»`,
     lost: 'Нет связи с Home Assistant', reload: 'Обновите страницу', former: 'Вернуть прежнюю версию',
+    home: {when: 'Когда', cond: 'Если', does: 'Сделает', holds: {true: 'сейчас да', false: 'сейчас нет'}, run: '▶ Выполнить сейчас', listen: 'Попробовать', quiet: 'Пробуем: выключить', touch: 'Нажмите кнопку на виджете: всё сработает по-настоящему', silent: who => `Команда отправлена, ответа нет: ${who}`,
+      sent: 'Отправлено, проверить нельзя', asked: 'Отправлено, ждём ответа устройства', ok: 'Устройство подтвердило', skipped: 'Не выполнено', going: 'выполняется', held: 'Дальше не пошла: условие не выполнено', gone: 'Будет удалена', changed: 'была', fresh: 'новое', whole: 'Выполнено', part: 'Выполнено не всё', stopped: 'Остановлено', halted: 'Закончено раньше', waits: 'Пробуем: вызовите событие или нажмите «Выполнить сейчас»', off: 'Пока пробуете, старая выключена', sec: 'с'},
     errors: {
       absent: 'AI Agent не подключён. Установите аддон или укажите его адрес в настройках интеграции «Пульт»',
       offline: 'AI Agent не отвечает. Проверьте, что аддон запущен, и повторите просьбу',
@@ -67,7 +75,9 @@ const WORDS = {
       internal: 'Не получилось. Подробности в журнале Home Assistant',
       unsaved: 'Не удалось сохранить. Проверьте, есть ли место на диске Home Assistant; подробности в его журнале',
       unreadable: 'Возможно, повреждены файлы в папке config/pult. Верните прежнюю версию или восстановите эту папку из резервной копии',
-      nothing: 'Прежних версий нет',
+      nothing: 'Прежних версий нет', gone: 'Это уже не предложено',
+      newer: 'Вы изменили эту автоматизацию после того, как ИИ её прочитал. Нажмите «Вернуть» и попросите ещё раз',
+      home: text => `Автоматизации не сохранены: ${text}`, untried: text => `Попробовать не удалось: ${text}`,
       invalid: text => `Такой дашборд нельзя сохранить: ${text}`,
       busy: 'ИИ сейчас меняет дашборд. Продолжите, когда он закончит',
       decide: 'Сначала решите, оставить ли предложенное изменение',
@@ -250,6 +260,8 @@ class Widget {
   }
 
   entity(id) {
+    const draft = this.proposed && this.panel.draft(id);
+    if (draft) return {...missing(id), name: draft.name, state: draft.on ? 'on' : 'off', text: '', on: draft.on, ok: true};
     const state = this.panel.hass.states[id];
     if (!state) return null;
     const num = numeric(state.state);
@@ -310,16 +322,22 @@ class Widget {
 
   async call({slot, service, data, index}) {
     const bound = index === 'all' ? [this.spec.bind?.[slot] ?? []].flat() : [this.bound(slot, index)];
-    const ids = bound.filter(id => this.panel.hass.states[id]);
-    // A proposed module is only looked at until somebody keeps it.
-    if (this.proposed || !ids.length || !/^[a-z_]+$/.test(service)) return;
+    const ids = bound.filter(id => this.panel.hass.states[id] || this.proposed && this.panel.draft(id));
+    if (!ids.length || !/^[a-z_]+$/.test(service)) return;
+    // A proposed module works to be tried, but only under a finger: nobody has said yes to it yet.
+    if (this.proposed && !(navigator.userActivation?.isActive !== false && this.panel.shadowRoot.activeElement === this.frame)) return;
     const now = Date.now();
     this.calls = this.calls.filter(at => now - at < 10000);
     if (this.calls.length >= 20) return;
     this.calls.push(now);
     const {hass, w} = this.panel;
-    for (const domain of new Set(ids.map(id => id.split('.')[0]))) {
-      const mine = ids.filter(id => id.startsWith(`${domain}.`));
+    // A script moves the same doors, so it asks the same question.
+    const risky = service === 'turn_off' ? [] : ids.filter(id => this.panel.data.guarded?.includes(id));
+    if (risky.length && !confirm(`${risky.map(id => this.entity(id).name).join(', ')}. ${w.sure}`)) return;
+    const drafts = this.proposed ? ids.filter(id => this.panel.draft(id)) : [];
+    for (const id of drafts) this.panel.attempt(...this.panel.draft(id).order[service] || []);
+    for (const domain of new Set(ids.filter(id => !drafts.includes(id)).map(id => id.split('.')[0]))) {
+      const mine = ids.filter(id => id.startsWith(`${domain}.`) && !drafts.includes(id));
       const attributes = id => hass.states[id].attributes;
       if (CONFIRM.has(domain) && !(domain === 'cover' && mine.every(id => SHADES.has(attributes(id).device_class)))) {
         const localize = await hass.loadBackendTranslation?.('services', domain).catch(() => null);
@@ -418,6 +436,10 @@ class PultPanel extends HTMLElement {
   window = null;
   held = new Map();
   saves = 0;
+  learnt = new Set();
+  holding = new Map();
+  felt = 0;
+  localize = () => '';
   saving = Promise.resolve();
   again = () => this.load();
   resized = () => this.drawn && this.draw();
@@ -457,7 +479,12 @@ class PultPanel extends HTMLElement {
     };
     addEventListener('paste', this.pasted);
     PHONE.addEventListener('change', this.resized);
-    this.clock = setInterval(() => this.watch(), 1000);
+    this.clock = setInterval(() => {
+      this.watch();
+      this.feel();
+      // Only the number changes: a button drawn anew under a finger would lose the touch.
+      for (const node of this.log?.querySelectorAll('[data-since]') || []) node.textContent = this.passed(+node.dataset.since);
+    }, 1000);
     if (this._hass && !this.unsubscribe) this.subscribe();
     // Home Assistant takes a hidden page out and puts it back: the frames start over, and news was missed.
     if (this.drawn) {
@@ -490,7 +517,7 @@ class PultPanel extends HTMLElement {
     root.append(this.themeStyle, this.nav, this.stage);
     this.grid.textContent = this.w.loading;
     try {
-      [this.runtime, this.font] = await Promise.all([RUNTIME, FONT]);
+      [this.runtime, this.font, this.words] = await Promise.all([RUNTIME, FONT, DESCRIBE]);
     } catch {
       this.trouble(this.w.reload);
       return;
@@ -506,6 +533,11 @@ class PultPanel extends HTMLElement {
     this.hass.connection.addEventListener('ready', this.again);
     this.unsubscribe = this.hass.connection.subscribeMessage(event => {
       if (event.type === 'changed') this.load();
+      if (event.type === 'runs' && this.data) {
+        Object.assign(this.data, {runs: event.runs, listening: event.listening});
+        for (const widget of this.widgets) if (widget.proposed) widget.push(true);
+        this.drawChat();
+      }
       if (event.type === 'progress' && this.data) { Object.assign(this.data, {said: event.text, paused: event.paused}); this.drawChat(); }
     }, {type: 'pult/subscribe'});
     this.unsubscribe.catch(() => { this.unsubscribe = null; });
@@ -553,6 +585,116 @@ class PultPanel extends HTMLElement {
     if (lost(error)) return offline;
     const {code, at} = error, text = error.text || error.message || '', known = this.w.errors[code];
     return typeof known === 'function' ? known(text, moment(at, this.lang)) : known || text;
+  }
+
+  /** A proposed script or automation as the widget bound to it sees it, before Home Assistant has it. */
+  draft(id) {
+    const [domain, key] = id.split('.'), kind = `${domain}s`, config = this.data.proposal?.home?.[kind]?.[key];
+    if (!config) return null;
+    const on = domain === 'script' ? this.data.runs.some(run => run.going && run.of === `${kind}/${key}`) : this.data.listening;
+    const [start, end] = domain === 'script' ? [['run', `${kind}/${key}`], ['stop', `${kind}/${key}`]] : [['listen'], ['quiet']];
+    return {name: config.alias, on, order: {turn_on: start, turn_off: end, toggle: on ? end : start}};
+  }
+
+  /** Try what is proposed, for real. */
+  attempt(what, of) {
+    if (!what) return null;
+    // The touch on the widget has just closed the conversation, and the steps are told there.
+    this.openChat(true);
+    return this.send({type: 'pult/try', what, ...of && {of}});
+  }
+
+  /** The services of Home Assistant in the language of the person, asked for once. */
+  async learn(house) {
+    const missing = this.words.domains(house).filter(domain => !this.learnt.has(domain));
+    if (!missing.length) return;
+    for (const domain of missing) this.learnt.add(domain);
+    this.localize = await this.hass.loadBackendTranslation?.('services', missing).catch(() => null) || this.localize;
+    this.drawChat();
+  }
+
+  /** Which conditions hold now. Asked again while somebody looks: they change by themselves. */
+  async feel() {
+    const items = Object.values(this.data?.proposal?.home?.automations || {}).filter(Boolean);
+    if (!this.chatOpen || !items.length || Date.now() - this.felt < 4000) return;
+    this.felt = Date.now();
+    const found = new Map();
+    await Promise.all(items.flatMap(item => [item.conditions ?? item.condition ?? []].flat()).map(async one => {
+      const answer = await this.hass.callWS({type: 'test_condition', condition: one}).catch(() => null);
+      if (answer) found.set(JSON.stringify(one), answer.result);
+    }));
+    if (same([...found], [...this.holding])) return;
+    this.holding = found;
+    this.drawChat();
+  }
+
+  passed(since) { return `${Math.max(0, Math.round((Date.now() - this.skew) / 1000 - since))} ${this.w.home.sec}`; }
+
+  /** What is proposed for the home, in words, and how each try of it went. */
+  drawHome() {
+    const {was, runs, listening} = this.data, w = this.w.home, house = !this.data.busy && this.data.proposal?.home || {};
+    const items = Object.entries(house).flatMap(([kind, all]) => Object.entries(all).map(([key, config]) => ({kind, key, config, old: was?.[kind]?.[key]})));
+    if (!items.length && !runs?.length) return [];
+    this.learn([house, runs]);
+    const of = config => this.words.describe(this.hass, this.lang, this.localize, [config?.triggers ?? config?.trigger ?? []].flat());
+    const parts = one => one.config.sequence || one.config.actions || one.config.action || [];
+    const line = part => {
+      const node = el('div', {className: part.raw ? 'raw' : ''}, part.raw ? el('code', {textContent: part.raw}) : part.text || '');
+      if (part.steps) node.append(el('div', {className: 'inner'}, ...part.steps.map(line)));
+      if (part.others) node.append(part.other, el('div', {className: 'inner'}, ...part.others.map(line)));
+      return node;
+    };
+    const bound = JSON.stringify(holders(this.view.layout).map(holder => holder.widgets.map(({bind}) => bind)));
+    const cards = items.map(one => {
+      const {kind, key, config, old} = one, tell = of(config);
+      const head = el('div', {className: 'name'}, el('b', {textContent: config?.alias || old?.alias || key}),
+        el('span', {textContent: !config ? w.gone : old ? `${w.changed} «${old.alias || key}»` : w.fresh}));
+      if (!config) return el('div', {className: 'house'}, head);
+      const rows = el('dl');
+      const row = (title, list) => { if (list.length) rows.append(el('dt', {textContent: title}), el('dd', {}, ...list)); };
+      if (config.use_blueprint) row(w.does, [line({raw: JSON.stringify(config.use_blueprint, null, 1)})]);
+      if (kind === 'automations') {
+        row(w.when, [config.triggers ?? config.trigger ?? []].flat().map(it => line(tell.trigger(it))));
+        row(w.cond, [config.conditions ?? config.condition ?? []].flat().map(it => {
+          const node = line(tell.condition(it)), holds = this.holding.get(JSON.stringify(it));
+          if (holds !== undefined) node.append(el('small', {className: holds ? 'yes' : 'no', textContent: w.holds[holds]}));
+          return node;
+        }));
+      }
+      row(w.does, [parts(one)].flat().map(it => line(tell.action(it))));
+      const touched = kind === 'scripts' && bound.includes(`"script.${key}"`);
+      return el('div', {className: 'house'}, head, rows, touched ? el('small', {textContent: w.touch})
+        : el('button', {className: 'stop', textContent: w.run, onclick: () => this.attempt('run', `${kind}/${key}`)}));
+    });
+    if (items.some(one => one.kind === 'automations' && one.config)) {
+      cards.push(el('button', {className: 'try', textContent: listening ? w.quiet : w.listen, onclick: () => this.attempt(listening ? 'quiet' : 'listen')}));
+      if (listening) cards.push(el('small', {textContent: items.some(one => one.kind === 'automations' && one.old) ? `${w.waits}. ${w.off}` : w.waits}));
+    }
+    const count = since => {
+      const node = el('span', {textContent: this.passed(since)});
+      node.dataset.since = since;
+      return node;
+    };
+    const signs = {ok: '✓', sent: '✓', silent: '!', failed: '!', skipped: '–', now: '●', wait: '○'};
+    const tries = runs.map((run, i) => {
+      const {config} = run, tell = of(config);
+      const bad = run.steps.some(step => ['silent', 'failed'].includes(step.state));
+      const end = run.held !== undefined ? w.held : run.going ? w.going : run.stopped ? w.stopped : run.halted ? w.halted : bad ? w.part : w.whole;
+      const list = el('ol', {}, el('li', {className: bad ? 'bad' : ''}, el('b', {textContent: run.name}),
+        el('small', {textContent: `${end}, ${new Date(run.at + this.skew).toLocaleTimeString(this.lang, {hour: '2-digit', minute: '2-digit'})}`})));
+      const actions = [parts({config})].flat();
+      if (run.held !== undefined) list.append(el('li', {className: 'failed'}, el('i', {textContent: '!'}), line(tell.condition([config.conditions ?? config.condition].flat()[run.held]))));
+      // Only the last one is told in full.
+      if (i === runs.length - 1) {
+        list.append(...run.steps.map((step, n) => el('li', {className: step.state},
+          el('i', {textContent: signs[step.state]}), actions[n] ? line(tell.action(actions[n])) : String(n + 1),
+          step.since ? count(step.since) : el('span', {textContent: step.took === undefined ? '' : `${Math.round(step.took)} ${w.sec}`}),
+          el('small', {textContent: step.state === 'silent' ? w.silent(step.who.map(id => this.hass.states[id]?.attributes.friendly_name || id).join(', ')) : step.why || (step.state === 'sent' && step.asked ? w.asked : w[step.state]) || ''}))));
+      }
+      return list;
+    });
+    if (runs.some(run => run.going)) tries.push(el('button', {className: 'halt', textContent: this.w.stop, onclick: () => this.attempt('stop')}));
+    return [...cards, ...tries];
   }
 
   source(files, name) { return files.modules[name] ?? this.data.builtin[name]; }
@@ -902,6 +1044,7 @@ class PultPanel extends HTMLElement {
         el('button', {className: 'stop', textContent: w.stop, onclick: () => this.send({type: 'pult/stop'})}));
       if (data.queued.length) lines.push(...data.queued.map(say), line('event', w.queued));
     }
+    lines.push(...this.drawHome());
     if (waiting) {
       const restyled = !same(data.current.theme, this.view.theme);
       const cut = this.widgets.filter(widget => (widget.proposed || restyled) && !widget.failed && widget.over > 3);

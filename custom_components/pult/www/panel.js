@@ -683,7 +683,7 @@ class PultPanel extends HTMLElement {
       const list = el('ol', {}, el('li', {className: bad ? 'bad' : ''}, el('b', {textContent: run.name}),
         el('small', {textContent: `${end}, ${new Date(run.at + this.skew).toLocaleTimeString(this.lang, {hour: '2-digit', minute: '2-digit'})}`})));
       const actions = [parts({config})].flat();
-      if (run.held !== undefined) list.append(el('li', {}, line(tell.condition([config.conditions ?? config.condition].flat()[run.held]))));
+      if (run.held !== undefined) list.append(el('li', {className: 'failed'}, el('i', {textContent: '!'}), line(tell.condition([config.conditions ?? config.condition].flat()[run.held]))));
       // Only the last one is told in full.
       if (i === runs.length - 1) {
         list.append(...run.steps.map((step, n) => el('li', {className: step.state},

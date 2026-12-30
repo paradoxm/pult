@@ -112,6 +112,8 @@ const SHADES = new Set(['awning', 'blind', 'curtain', 'shade', 'shutter']);
 const ANSWERS = new Set(['weather.get_forecasts', 'calendar.get_events', 'todo.get_items']);
 const numeric = text => (String(text).trim() ? Number(text) : NaN);
 const untargeted = ({entity_id, device_id, area_id, floor_id, label_id, ...data}) => data;
+/** The triggers or conditions of an automation, under the name of today or the one before it. */
+const several = (config, key) => [config?.[`${key}s`] ?? config?.[key] ?? []].flat();
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 // The library of Home Assistant wraps its own errors once more.
@@ -322,7 +324,8 @@ class Widget {
 
   async call({slot, service, data, index}) {
     const bound = index === 'all' ? [this.spec.bind?.[slot] ?? []].flat() : [this.bound(slot, index)];
-    const ids = bound.filter(id => this.panel.hass.states[id] || this.proposed && this.panel.draft(id));
+    const draft = id => this.proposed && this.panel.draft(id);
+    const ids = bound.filter(id => this.panel.hass.states[id] || draft(id));
     if (!ids.length || !/^[a-z_]+$/.test(service)) return;
     // A proposed module works to be tried, but only under a finger: nobody has said yes to it yet.
     if (this.proposed && !(navigator.userActivation?.isActive !== false && this.panel.shadowRoot.activeElement === this.frame)) return;
@@ -334,10 +337,10 @@ class Widget {
     // A script moves the same doors, so it asks the same question.
     const risky = service === 'turn_off' ? [] : ids.filter(id => this.panel.data.guarded?.includes(id));
     if (risky.length && !confirm(`${risky.map(id => this.entity(id).name).join(', ')}. ${w.sure}`)) return;
-    const drafts = this.proposed ? ids.filter(id => this.panel.draft(id)) : [];
-    for (const id of drafts) this.panel.attempt(...this.panel.draft(id).order[service] || []);
-    for (const domain of new Set(ids.filter(id => !drafts.includes(id)).map(id => id.split('.')[0]))) {
-      const mine = ids.filter(id => id.startsWith(`${domain}.`) && !drafts.includes(id));
+    const drafts = ids.filter(draft), real = ids.filter(id => !drafts.includes(id));
+    for (const id of drafts) this.panel.attempt(...draft(id).order[service] || []);
+    for (const domain of new Set(real.map(id => id.split('.')[0]))) {
+      const mine = real.filter(id => id.startsWith(`${domain}.`));
       const attributes = id => hass.states[id].attributes;
       if (CONFIRM.has(domain) && !(domain === 'cover' && mine.every(id => SHADES.has(attributes(id).device_class)))) {
         const localize = await hass.loadBackendTranslation?.('services', domain).catch(() => null);
@@ -591,17 +594,18 @@ class PultPanel extends HTMLElement {
   draft(id) {
     const [domain, key] = id.split('.'), kind = `${domain}s`, config = this.data.proposal?.home?.[kind]?.[key];
     if (!config) return null;
-    const on = domain === 'script' ? this.data.runs.some(run => run.going && run.of === `${kind}/${key}`) : this.data.listening;
-    const [start, end] = domain === 'script' ? [['run', `${kind}/${key}`], ['stop', `${kind}/${key}`]] : [['listen'], ['quiet']];
+    const script = domain === 'script', of = `${kind}/${key}`;
+    const on = script ? this.data.runs.some(run => run.going && run.of === of) : this.data.listening;
+    const [start, end] = script ? [['run', of], ['stop', of]] : [['listen'], ['quiet']];
     return {name: config.alias, on, order: {turn_on: start, turn_off: end, toggle: on ? end : start}};
   }
 
   /** Try what is proposed, for real. */
   attempt(what, of) {
-    if (!what) return null;
+    if (!what) return;
     // The touch on the widget has just closed the conversation, and the steps are told there.
     this.openChat(true);
-    return this.send({type: 'pult/try', what, ...of && {of}});
+    this.send({type: 'pult/try', what, of});
   }
 
   /** The services of Home Assistant in the language of the person, asked for once. */
@@ -619,7 +623,7 @@ class PultPanel extends HTMLElement {
     if (!this.chatOpen || !items.length || Date.now() - this.felt < 4000) return;
     this.felt = Date.now();
     const found = new Map();
-    await Promise.all(items.flatMap(item => [item.conditions ?? item.condition ?? []].flat()).map(async one => {
+    await Promise.all(items.flatMap(item => several(item, 'condition')).map(async one => {
       const answer = await this.hass.callWS({type: 'test_condition', condition: one}).catch(() => null);
       if (answer) found.set(JSON.stringify(one), answer.result);
     }));
@@ -636,8 +640,8 @@ class PultPanel extends HTMLElement {
     const items = Object.entries(house).flatMap(([kind, all]) => Object.entries(all).map(([key, config]) => ({kind, key, config, old: was?.[kind]?.[key]})));
     if (!items.length && !runs?.length) return [];
     this.learn([house, runs]);
-    const of = config => this.words.describe(this.hass, this.lang, this.localize, [config?.triggers ?? config?.trigger ?? []].flat());
-    const parts = one => one.config.sequence || one.config.actions || one.config.action || [];
+    const of = config => this.words.describe(this.hass, this.lang, this.localize, several(config, 'trigger'));
+    const parts = config => [config.sequence || config.actions || config.action || []].flat();
     const line = part => {
       const node = el('div', {className: part.raw ? 'raw' : ''}, part.raw ? el('code', {textContent: part.raw}) : part.text || '');
       if (part.steps) node.append(el('div', {className: 'inner'}, ...part.steps.map(line)));
@@ -645,23 +649,22 @@ class PultPanel extends HTMLElement {
       return node;
     };
     const bound = JSON.stringify(holders(this.view.layout).map(holder => holder.widgets.map(({bind}) => bind)));
-    const cards = items.map(one => {
-      const {kind, key, config, old} = one, tell = of(config);
+    const cards = items.map(({kind, key, config, old}) => {
       const head = el('div', {className: 'name'}, el('b', {textContent: config?.alias || old?.alias || key}),
         el('span', {textContent: !config ? w.gone : old ? `${w.changed} «${old.alias || key}»` : w.fresh}));
       if (!config) return el('div', {className: 'house'}, head);
-      const rows = el('dl');
+      const tell = of(config), rows = el('dl');
       const row = (title, list) => { if (list.length) rows.append(el('dt', {textContent: title}), el('dd', {}, ...list)); };
       if (config.use_blueprint) row(w.does, [line({raw: JSON.stringify(config.use_blueprint, null, 1)})]);
       if (kind === 'automations') {
-        row(w.when, [config.triggers ?? config.trigger ?? []].flat().map(it => line(tell.trigger(it))));
-        row(w.cond, [config.conditions ?? config.condition ?? []].flat().map(it => {
+        row(w.when, several(config, 'trigger').map(it => line(tell.trigger(it))));
+        row(w.cond, several(config, 'condition').map(it => {
           const node = line(tell.condition(it)), holds = this.holding.get(JSON.stringify(it));
           if (holds !== undefined) node.append(el('small', {className: holds ? 'yes' : 'no', textContent: w.holds[holds]}));
           return node;
         }));
       }
-      row(w.does, [parts(one)].flat().map(it => line(tell.action(it))));
+      row(w.does, parts(config).map(it => line(tell.action(it))));
       const touched = kind === 'scripts' && bound.includes(`"script.${key}"`);
       return el('div', {className: 'house'}, head, rows, touched ? el('small', {textContent: w.touch})
         : el('button', {className: 'stop', textContent: w.run, onclick: () => this.attempt('run', `${kind}/${key}`)}));
@@ -676,20 +679,25 @@ class PultPanel extends HTMLElement {
       return node;
     };
     const signs = {ok: '✓', sent: '✓', silent: '!', failed: '!', skipped: '–', now: '●', wait: '○'};
+    const outcome = (step, action) => {
+      if (step.state === 'silent') return w.silent(step.who.map(id => this.hass.states[id]?.attributes.friendly_name || id).join(', '));
+      if (step.state !== 'sent') return step.why || w[step.state] || '';
+      if (step.asked) return w.asked;
+      return action?.action || action?.service ? w.sent : '';
+    };
     const tries = runs.map((run, i) => {
-      const {config} = run, tell = of(config);
+      const {config} = run, tell = of(config), actions = parts(config);
       const bad = run.steps.some(step => ['silent', 'failed'].includes(step.state));
       const end = run.held !== undefined ? w.held : run.going ? w.going : run.stopped ? w.stopped : run.halted ? w.halted : bad ? w.part : w.whole;
       const list = el('ol', {}, el('li', {className: bad ? 'bad' : ''}, el('b', {textContent: run.name}),
         el('small', {textContent: `${end}, ${new Date(run.at + this.skew).toLocaleTimeString(this.lang, {hour: '2-digit', minute: '2-digit'})}`})));
-      const actions = [parts({config})].flat();
-      if (run.held !== undefined) list.append(el('li', {className: 'failed'}, el('i', {textContent: '!'}), line(tell.condition([config.conditions ?? config.condition].flat()[run.held]))));
+      if (run.held !== undefined) list.append(el('li', {className: 'failed'}, el('i', {textContent: '!'}), line(tell.condition(several(config, 'condition')[run.held]))));
       // Only the last one is told in full.
       if (i === runs.length - 1) {
         list.append(...run.steps.map((step, n) => el('li', {className: step.state},
           el('i', {textContent: signs[step.state]}), actions[n] ? line(tell.action(actions[n])) : String(n + 1),
           step.since ? count(step.since) : el('span', {textContent: step.took === undefined ? '' : `${Math.round(step.took)} ${w.sec}`}),
-          el('small', {textContent: step.state === 'silent' ? w.silent(step.who.map(id => this.hass.states[id]?.attributes.friendly_name || id).join(', ')) : step.why || (step.state !== 'sent' ? w[step.state] : step.asked ? w.asked : (actions[n]?.action || actions[n]?.service) && w.sent) || ''}))));
+          el('small', {textContent: outcome(step, actions[n])}))));
       }
       return list;
     });
@@ -704,8 +712,7 @@ class PultPanel extends HTMLElement {
     if (!this.data.proposal) return false;
     const {current} = this.data;
     const before = holders(current.layout).flatMap(holder => holder.widgets).find(widget => widget.id === spec.id);
-    return !before || !same({...before, w: 0, h: 0}, {...spec, w: 0, h: 0}) || before.w !== spec.w || before.h !== spec.h
-      || this.source(current, spec.module) !== this.source(this.view, spec.module);
+    return !same(before, spec) || this.source(current, spec.module) !== this.source(this.view, spec.module);
   }
 
   draw() {

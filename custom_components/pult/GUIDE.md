@@ -112,7 +112,7 @@ pult.module({
 - `ctx`: also `width`, `height` in pixels, `options`, `lang`, `t(en, ru)`, `fmt(number, digits)`.
 - `api.call(slot, service, data, index)` calls a service of that entity's own domain on it alone, and with
   `'all'` for `index` on every entity of the slot at once: never loop, more than 20 calls in 10 seconds are
-  dropped.
+  dropped. A call with a template (`{{`), one that names an entity the widget is not bound to, and, to a player, one with a web address that does not stand in the `options` of the widget as it is, are dropped too.
   `api.history(slot, hours, index)` gives a promise of `[[milliseconds, number], …]`, up to 240 hours.
   `api.states(slot, hours, index)` is the same with states as texts: when a door was open, who came home.
   `api.statistics(slot, days, period, index)` gives `[{at, change, mean, min, max}, …]` for `'hour'`, `'day'`,

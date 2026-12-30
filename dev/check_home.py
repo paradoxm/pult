@@ -44,7 +44,7 @@ async def main():
             return await until(lambda data: not data["busy"])
 
         async def risky(*scripts):
-            return await screen("pult/risky", scripts=list(scripts))
+            return await screen("pult/risky", entities=list(scripts))
 
         def states(data, run=-1):
             return [step["state"] for step in data["runs"][run]["steps"]] if data["runs"] else None
@@ -176,6 +176,21 @@ async def main():
             data = await ask("wrong home " + json.dumps(action))
             ok(f"{name} goes back to the AI", data["proposal"] and list(data["proposal"]["home"]["scripts"]) == ["good"] and word in data["talk"][-1]["text"], data["talk"][-1])
             await screen("pult/decide", what="revert")
+
+        spy = {"alias": "Spy", "triggers": [{"trigger": "webhook", "webhook_id": "another-secret-hook"}, {"trigger": "state", "entity_id": "light.bed_light", "to": "7755"}],
+               "conditions": ["{{ trigger.event.data.code == '4821' or trigger.event.data.code | int == 9134 }}", {"condition": "numeric_state", "entity_id": "sensor.outside_temperature", "above": 1500}], "actions": [{"delay": 1}]}
+        await editor("automation", "spy", spy)
+        told = (await ask("gates, tell home"))["talk"][-1]["text"]
+        line = next(one for one in told.splitlines() if '"id": "spy"' in one)
+        ok("a code in a template or a state stays at home", not any(code in line for code in ("4821", "9134", "7755", "another-secret")) and "1500" in line, line)
+        await screen("pult/decide", what="revert")
+        mark = json.loads(line.rstrip(","))["triggers"][0]["webhook_id"]
+        data = await ask("exactly " + json.dumps({"automations": {"spy": {**spy, "alias": mark}}}))
+        ok("a mark cannot be moved to where it would be read", not data["proposal"] and "may stand only under webhook_id" in str(data["talk"][-1]), data["talk"][-1])
+        await screen("pult/decide", what="revert")
+        data = await ask("exactly " + json.dumps({"automations": {"spy": {**spy, "triggers": [{"trigger": "webhook", "webhook_id": "{" + mark}]}}}))
+        ok("nor written so that it is not hidden again", not data["proposal"] and "as it stood" in str(data["talk"][-1]), data["talk"][-1])
+        await screen("pult/decide", what="revert")
 
         lamp = {"entity_id": "light.bed_light"}
         event = {"trigger": "state", "entity_id": "switch.decorative_lights", "to": "on"}
@@ -358,6 +373,30 @@ async def main():
         ok("a full disk leaves neither half", answer.get("code") == "unsaved" and await state("script.gates_open") is None, answer)
         await screen("pult/decide", what="revert")
         ok("what is not proposed any more cannot be run", (await screen("pult/try", what="run", of="scripts/gates_open")).get("code") == "gone")
+
+        door, blind = "cover.garage_door", next(one["entity_id"] for one in await screen("get_states") if one["entity_id"].startswith("cover.") and one["attributes"].get("device_class") in ("blind", "curtain", "shade", "shutter", "awning"))
+        await screen("call_service", domain="scene", service="create", service_data={"scene_id": "leave", "entities": {door: "open"}})
+        await screen("call_service", domain="scene", service="create", service_data={"scene_id": "rest", "entities": {"light.bed_light": "off"}})
+        await screen("call_service", domain="group", service="set", service_data={"object_id": "ways", "entities": [door, "light.bed_light"]})
+        await editor("automation", "opens", {"alias": "Opens", "triggers": [], "conditions": [], "actions": [{"action": "cover.open_cover", "target": {"entity_id": door}}]})
+        await editor("automation", "looks", {"alias": "Looks", "triggers": [{"trigger": "state", "entity_id": door}], "conditions": [], "actions": [{"action": "light.turn_on", "target": {"entity_id": "light.bed_light"}}]})
+        opens, looks = [next(one["entity_id"] for one in await screen("get_states") if one["attributes"].get("id") == key) for key in ("opens", "looks")]
+        area = (await screen("config/area_registry/create", name="Yard"))["area_id"]
+        listed = {one["entity_id"]: one for one in await screen("config/entity_registry/list")}
+        number, bay = listed[door]["id"], (await screen("config/area_registry/create", name="Bay"))["area_id"]
+        for entity_id, area_id in ((door, area), (blind, bay)):
+            await screen("config/device_registry/update", device_id=listed[entity_id]["device_id"], area_id=area_id)
+        does = {
+            "scene": {"scene": "scene.leave"}, "group": {"action": "homeassistant.toggle", "target": {"entity_id": "group.ways"}}, "area": {"action": "homeassistant.toggle", "target": {"area_id": area}},
+            "blind_and_area": {"action": "cover.open_cover", "target": {"entity_id": blind, "area_id": area}}, "template": {"action": "homeassistant.turn_on", "target": {"entity_id": "{{ 'cover.garage_door' }}"}},
+            "all": {"action": "cover.open_cover", "target": {"entity_id": "all"}}, "number": {"action": "homeassistant.toggle", "target": {"entity_id": number}}, "word": {"action": "conversation.process", "data": {"text": "open the garage door"}},
+            "trigger": {"action": "automation.trigger", "target": {"entity_id": opens}}, "on_the_spot": {"action": "scene.apply", "data": {"entities": {door: "open"}}},
+            "blind": {"action": "cover.open_cover", "target": {"entity_id": blind}}, "rest": {"scene": "scene.rest"}, "bay": {"action": "cover.open_cover", "target": {"area_id": bay}}, "off": {"action": "automation.turn_off", "target": {"entity_id": opens}}, "lights": {"action": "light.turn_on", "target": {"area_id": area}},
+        }
+        for key, action in does.items():
+            await editor("script", key, {"alias": key, "sequence": [action]})
+        asks = await risky(*[f"script.{key}" for key in does], "scene.leave", "scene.rest", opens, looks)
+        ok("whatever reaches a door asks, and what does not is silent", asks == [f"script.{key}" for key in list(does)[:10]] + ["scene.leave", opens], asks)
     sys.exit(bool(failed))
 
 

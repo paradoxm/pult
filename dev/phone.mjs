@@ -64,7 +64,7 @@ export default async (page, panel) => {
     if (await node.evaluate(it => it.getRootNode().host.widgets.find(widget => widget.node === it).spec.module) !== 'light') continue;
     await node.evaluate(it => it.scrollIntoView({block: 'center'}));
     await nap(300);
-    const slider = node.frameLocator('iframe').locator('svg[role=slider]');
+    const slider = node.frameLocator('iframe').frameLocator('iframe').locator('svg[role=slider]');
     const knob = await slider.locator('circle').last().boundingBox();
     const before = [await slider.getAttribute('aria-valuenow'), await top()];
     const right = knob.x > 180;

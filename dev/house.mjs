@@ -24,7 +24,7 @@ export default async (page, panel) => {
     await until(async () => !(await get()).busy);
     await wait(500);
   };
-  const gates = panel.locator('[data-id=gates] > iframe').contentFrame();
+  const gates = panel.locator('[data-id=gates] > iframe').contentFrame().locator('iframe').contentFrame();
   const button = name => gates.getByText(name).click();
   const says = async (name, ...parts) => { const said = await text(); ok(name, parts.every(part => said.includes(part)), said); };
 
@@ -36,7 +36,7 @@ export default async (page, panel) => {
   ok('a touch by chance opens nothing', asked.length === 1 && asked[0] === 'Открыть ворота. Выполнить?' && (await get()).runs.length === 0, asked);
   answer = true;
   await button('Открыть ворота');
-  await until(async () => (await text()).includes('● Подождать'));
+  await until(async () => /Устройство подтвердило.*● Подождать/.test(await text()));
   ok('a button of a proposed widget works at once', ['open', 'opening'].includes(await state('cover.garage_door')) && await state('script.gates_open') === undefined);
   await says('each step tells what the device said', 'выполняется', '✓ Открыть: Garage Door', 'Устройство подтвердило', '○ Закрыть');
   const before = await log.locator('[data-since]').innerText();

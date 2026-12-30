@@ -1,16 +1,35 @@
 // Runs inside the sandboxed frame of one module. Everything outside is reached by messages.
 const pult = (() => {
   // The policy of the frame stops requests but not calls, and a call reaches any address.
-  for (const name of ['RTCPeerConnection', 'webkitRTCPeerConnection', 'XSLTProcessor']) delete window[name];
+  for (const name of ['RTCPeerConnection', 'webkitRTCPeerConnection', 'XSLTProcessor', 'customElements']) delete window[name];
   // Nor may a module open a frame of its own, where all that would be back. It shares this page and
   // can replace any method, so the ones used here are taken before it comes.
-  const {call} = Function.prototype;
+  const {call} = Function.prototype, {apply} = Reflect;
   const has = call.bind(String.prototype.includes), low = call.bind(String.prototype.toLowerCase);
   const html = (text, type, sink) => {
-    if (has(low(text), 'srcdoc') || has(low(sink), 'srcdoc') || has(text, '<!ENTITY')) throw new Error('a module cannot open a frame');
+    if (has(low(text), 'srcdoc') || has(low(sink), 'srcdoc') || has(text, '<!ENTITY') || has(low(text), '<link') || has(low(text), ':link')) throw new Error('a module cannot open a frame or a link');
     return text;
   };
   window.trustedTypes?.createPolicy('default', {createHTML: html, createScript: text => text});
+  // A browser fetches a page ahead for a link element, and no policy stops it.
+  const guard = (owner, name, at) => {
+    const real = owner[name];
+    const value = function (...args) {
+      args[at] = `${args[at]}`;
+      if (has(low(args[at]), 'link')) throw new Error('a module cannot make a link element');
+      return apply(real, this, args);
+    };
+    Object.defineProperty(owner, name, {value, writable: false, configurable: false});
+  };
+  guard(Document.prototype, 'createElement', 0);
+  guard(Document.prototype, 'createElementNS', 1);
+  guard(DOMImplementation.prototype, 'createDocument', 1);
+  // These make elements past the policy above.
+  for (const owner of [Document, Document.prototype, Element.prototype, ShadowRoot.prototype]) {
+    for (const name of Object.getOwnPropertyNames(owner)) {
+      if (/^write|html/i.test(name) && !['innerHTML', 'outerHTML', 'insertAdjacentHTML', 'getHTML'].includes(name)) delete owner[name];
+    }
+  }
   let update, latest, setupDone = false, spec;
   let asked = 0;
   const waiting = new Map();

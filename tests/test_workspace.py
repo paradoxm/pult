@@ -59,7 +59,7 @@ def test_an_entity_that_does_not_exist_is_refused_only_when_asked(files):
 
 
 @pytest.mark.parametrize(
-    "value", ["red;} body{display:none", "</style><script>", "url(https://x)", "URL(x)", "", 5]
+    "value", ["red;} body{display:none", "</style><script>", "url(https://x)", "URL(x)", "", 5, 'image-set("http://x/?door=open" 1x)', '-webkit-image-set("a" 1x)', "src(x)", "red //x"]
 )
 def test_a_theme_is_only_values(files, value):
     with pytest.raises(Invalid):

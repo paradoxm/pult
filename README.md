@@ -121,7 +121,7 @@ A widget written by an AI is code, so Pult does not trust it.
   entities of other widgets. It sees and controls only the entities it is bound to.
 - While a change is only proposed, its widgets work only when you touch them, so that you can try them, and do nothing by themselves.
 - A proposed automation does nothing until you press **Try it**, **Do it now** or **Keep**. The AI cannot press them.
-- Locks, alarms, gates, garage doors, valves, sirens and lawn mowers ask you before every action, also when a button does it through a script. An automation you try or keep does not ask. If your alarm has a code, the
+- Locks, alarms, gates, garage doors, valves, sirens and lawn mowers ask you before every action, also when a button does it through a script, a scene, a group or an automation. Pult knows them by their type in Home Assistant: a gate that is a plain switch or button there does not ask. An automation you try or keep does not ask. If your alarm has a code, the
   panel asks for it and the module never sees it.
 - A module that breaks goes dark alone. The rest of the page and the **Put back** button keep working.
 - An automation cannot run shell commands, restart Home Assistant or control add-ons.
@@ -130,10 +130,9 @@ A widget written by an AI is code, so Pult does not trust it.
 
 Two things to know. With each request the AI provider receives the layout, and can look through the
 names, areas, current states and abilities of your entities, the automations and scripts made in the editor, the conversation about the dashboard and the pictures you attach to it. Webhook addresses,
-passwords, codes, phone numbers, e-mails and links in the automations are replaced by marks before they are sent. And the sandbox blocks network requests, but a
-hostile module could still try to open a web address from its own frame. Pult shuts such a module at
-once, yet that one address may already have been requested, so install modules only from people you
-trust.
+passwords, codes, phone numbers, e-mails and links in the automations are replaced by marks before they are sent. Pult finds them by the names of fields and by how they look, so a code of an unusual kind may stay.
+And the sandbox lets a module open no web address, and shuts one that tries. The browser may still look up the name in that one address before
+it is stopped, so install modules only from people you trust.
 
 ## Development
 

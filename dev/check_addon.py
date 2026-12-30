@@ -86,7 +86,7 @@ async def stopped_while_writing() -> None:
     change = AsyncMock(return_value=("Done.", {"theme.json": "{}"}))
     with (
         patch.object(agent.Agent, "change", change), patch("custom_components.pult.check_fields"),
-        patch("custom_components.pult.async_get_clientsession"),
+        patch("custom_components.pult.async_get_clientsession"), patch("custom_components.pult.automate.er.async_get"),
         patch("custom_components.pult.home.entities", return_value=[]), patch("custom_components.pult.home.abilities", return_value=[]),
     ):
         task = asyncio.create_task(pult._change(None, {}))

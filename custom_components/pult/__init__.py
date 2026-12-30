@@ -17,7 +17,7 @@ from homeassistant.components import panel_custom, websocket_api
 from homeassistant.components.frontend import async_remove_panel
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import CoreState, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.start import async_at_started
@@ -245,7 +245,7 @@ class Pult:
         veil = automate.Veil()
         # An automation that is being tried is not a thing to build on.
         items, able = (
-            [one for one in found if not one["id"].startswith(f"automation.{automate.TRY}")]
+            [one for one in found if not one["id"].partition(".")[2].startswith(automate.TRY)]
             for found in (home.entities(self.hass, service=True), home.abilities(self.hass))
         )
         before = self.before()
@@ -253,19 +253,18 @@ class Pult:
 
         def pack(dashboard: dict[str, Any]) -> dict[str, str]:
             modules = {**self.files.builtin(), **dashboard["modules"]}
+            proposed = {kind: {key: veil.cover(config) for key, config in items.items()} for kind, items in dashboard["home"].items()}
+            there = {f"{kind}.json": lines([{"id": key, **veil.cover(config)} for key, config in items.items()]) for kind, items in now.items()}
             return {
                 "FRONTEND_DESIGN.md": (HERE / "frontend_design" / "SKILL.md").read_text("utf-8"),
                 "layout.json": json.dumps(dashboard["layout"], ensure_ascii=False, indent=1),
                 "theme.json": json.dumps(dashboard["theme"], ensure_ascii=False, indent=1),
                 "style.md": dashboard.get("style") or STYLE.read_text("utf-8"),
-                "entities.json": lines(items),
+                "entities.json": lines([{**one, "state": "…"} if veil.shows(one) else one for one in items]),
                 "attributes.json": lines(able),
                 "HOME.md": (HERE / "HOME.md").read_text("utf-8"),
-                "home.json": json.dumps(veil.cover(dashboard["home"]), ensure_ascii=False, indent=1),
-                **{
-                    f"{kind}.json": lines([{"id": key, **veil.cover(config)} for key, config in items.items()])
-                    for kind, items in now.items()
-                },
+                "home.json": json.dumps(proposed, ensure_ascii=False, indent=1),
+                **there,
                 **{f"modules/{name}.js": source for name, source in modules.items()},
             }
 
@@ -307,7 +306,7 @@ class Pult:
             house = made["home"]
             if not isinstance(house, dict) or not all(isinstance(items, dict) for items in house.values()):
                 raise InvalidDashboard('home.json must be {"scripts": {}, "automations": {}}, each an object by id')
-            made["home"] = house = {**automate.nothing(), **veil.lift(house)}
+            made["home"] = house = {**automate.nothing(), **{kind: {key: veil.lift(config) for key, config in items.items()} for kind, items in house.items()}}
             new = {f"{domain}.{key}" for kind, (domain, _) in automate.KINDS.items() for key in house[kind]}
             for config in house["automations"].values():
                 if isinstance(config, dict):
@@ -542,6 +541,9 @@ async def ws_decide(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -
                     connection.send_error(msg["id"], "newer", "An automation was changed after this was proposed")
                     return False
                 await automate.check(hass, house, there)
+                if house["scripts"] and pult.trial.helping():
+                    connection.send_error(msg["id"], "running", "A script of the proposal is at work")
+                    return False
                 # First the old ones as they were: an undo brings them back in the state they leave in.
                 await pult.trial.quiet()
                 back = await automate.apply(hass, house)
@@ -640,6 +642,9 @@ async def ws_try(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -> N
     try:
         if msg["what"] == "stop":
             await trial.stop(msg["of"] or None)
+        elif msg["what"] == "listen" and hass.state is CoreState.not_running:
+            connection.send_error(msg["id"], "starting", "Home Assistant is still starting")
+            return
         elif msg["what"] == "quiet":
             async with pult.lock:
                 await trial.quiet()
@@ -650,8 +655,8 @@ async def ws_try(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -> N
                 kind, _, key = msg["of"].partition("/")
                 if msg["what"] == "listen":
                     await trial.listen(house)
-                elif config := house.get(kind, {}).get(key):
-                    await trial.run(kind, key, config, connection.context(msg))
+                elif house.get(kind, {}).get(key):
+                    await trial.run(house, kind, key, connection.context(msg))
                 else:
                     connection.send_error(msg["id"], "gone", "This is not proposed any more")
                     return

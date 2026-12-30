@@ -69,6 +69,12 @@ async def main():
             print("wrong token:", (await r.json()).get("errors"))
         async with s.post(f"{URL}/api/config/config_entries/flow/{fid}", headers=head, json=answer) as r:
             print("entry:", (await r.json()).get("type"))
+        # Until it has started, Home Assistant lets no automation hear an event.
+        for _ in range(240):
+            async with s.get(URL + "/api/config", headers=head) as r:
+                if (await r.json())["state"] == "RUNNING":
+                    break
+            await asyncio.sleep(0.5)
         json.dump({**tokens, "hassUrl": URL, "clientId": URL + "/"}, open(sys.argv[1], "w"))
 
 

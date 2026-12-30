@@ -105,12 +105,12 @@ in Home Assistant yet.
 
 - **A button** of the new widget works at once: press it and watch each step, with what the device answered, and **Stop**.
 - **Do it now** runs the actions of an automation without waiting for its event.
-- **Try it** hands the automation to Home Assistant itself, as a temporary one, so it does just what it will do when you keep it. It waits for the real event. If it did not go on, Pult tells which condition was false. When it replaces an
+- **Try it** hands the automation to Home Assistant itself, as a temporary one, so it does just what it will do when you keep it. It waits for the real event. Scripts of the same proposal are tried with it, under names of their own. If it did not go on, Pult tells which condition was false. When it replaces an
   automation you have, the old one is off meanwhile.
 - **Keep** saves the widget and its automation together, and they appear in **Settings → Automations & scenes**. **Put back** removes both and
   turns the old automation on again. Undo works for both too, and leaves alone, by name, what you have changed yourself since.
 
-A try is real: gates open, locks turn. **Put back** stops what is still running, and does not close what was opened. The AI can change the automations and scripts made in
+A try is real: gates open, locks turn. **Put back** stops what is still running, also the scripts a try has started, and does not close what was opened. The AI can change the automations and scripts made in
 the editor of Home Assistant. Those written by hand in other YAML files it does not see.
 
 ## Is it safe?

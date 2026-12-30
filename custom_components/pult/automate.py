@@ -19,6 +19,7 @@ from homeassistant.components.automation.const import DATA_COMPONENT
 from homeassistant.components.automation.entity import AutomationEntity
 from homeassistant.components.script import DOMAIN as SCRIPTS
 from homeassistant.components.script.config import async_validate_config_item as valid_script
+from homeassistant.components.script.entity import ScriptEntity
 from homeassistant.core import Context, Event, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import condition, entity_registry as er, issue_registry as ir
@@ -94,6 +95,11 @@ def _entities(config: Any) -> set[str]:
     }
 
 
+def _place(key: str, above: str) -> str:
+    """Where a field stands: `triggers` of today and `trigger` of yesterday are the same place."""
+    return ".".join(name for name in (above.removesuffix("s"), key) if name)
+
+
 class Veil:
     """What the AI has no need to know is taken out before it is sent and put back in what it wrote."""
 
@@ -108,21 +114,27 @@ class Veil:
         self._keys[self.kept.index(text)].add(key)
         return f"«hidden {self.kept.index(text)}»"
 
-    def cover(self, value: Any, key: str = "") -> Any:
+    def cover(self, value: Any, key: str = "", above: str = "") -> Any:
         if isinstance(value, dict):
-            return {name: self.cover(inner, str(name)) for name, inner in value.items()}
+            return {name: self.cover(inner, str(name), key) for name, inner in value.items()}
         if isinstance(value, list):
-            return [self.cover(inner, key) for inner in value]
+            return [self.cover(inner, key, above) for inner in value]
+        place = _place(key, above)
         if isinstance(value, (str, int)) and not isinstance(value, bool) and "{" not in str(value):
             if SECRET.fullmatch(key) or isinstance(value, int) and PERSONAL.fullmatch(str(value)):
-                return self._hide(value, key)
+                return self._hide(value, place)
             if key in ("state", "to", "from", "value") and isinstance(value, str) and CODE.fullmatch(value):
-                return self._hide(value, key)
+                return self._hide(value, place)
         if not isinstance(value, str):
             return value
         if "{" in value:
-            value = COMPARED.sub(lambda found: found[1] + self._hide(found[2], key), value)
-        return PERSONAL.sub(lambda found: self._hide(found[0], key), value)
+            value = COMPARED.sub(lambda found: found[1] + self._hide(found[2], place), value)
+        return PERSONAL.sub(lambda found: self._hide(found[0], place), value)
+
+    def shows(self, item: dict[str, Any]) -> bool:
+        """Whether the state of an entity is a hidden value that something has written there."""
+        text = item["id"].split(".")[0] in ("text", "input_text")
+        return any(len(str(one)) > 5 and str(one) in item["state"] or text and str(one) == item["state"] for one in self.kept)
 
     def mask(self, text: str) -> str:
         """The same for words of Home Assistant about the real thing."""
@@ -131,18 +143,18 @@ class Veil:
                 text = text.replace(str(one), self._hide(one, ""))
         return self.cover(text)
 
-    def lift(self, value: Any, key: str = "") -> Any:
+    def lift(self, value: Any, key: str = "", above: str = "") -> Any:
         if isinstance(value, dict):
-            return {name: self.lift(inner, str(name)) for name, inner in value.items()}
+            return {name: self.lift(inner, str(name), key) for name, inner in value.items()}
         if isinstance(value, list):
-            return [self.lift(inner, key) for inner in value]
+            return [self.lift(inner, key, above) for inner in value]
         if not isinstance(value, str):
             return value
-        whole = HIDDEN.fullmatch(value)
-        real = self._known(whole, key) if whole else HIDDEN.sub(lambda found: str(self._known(found, key)), value)
-        again = Veil().cover(real, key)
+        whole, place = HIDDEN.fullmatch(value), _place(key, above)
+        real = self._known(whole, place) if whole else HIDDEN.sub(lambda found: str(self._known(found, place)), value)
+        again = Veil().cover(real, key, above)
         for mark in HIDDEN.finditer(value):
-            if str(self._known(mark, key)) in str(again):
+            if str(self._known(mark, place)) in str(again):
                 raise InvalidDashboard(f"{mark[0]} must stand as it stood, with nothing written around it")
         return real
 
@@ -256,6 +268,7 @@ async def check(hass: HomeAssistant, house: Any, now: House) -> None:
     need(isinstance(house, dict) and set(house) <= set(KINDS), 'must be {"scripts": {}, "automations": {}}')
     need(all(isinstance(items, dict) for items in house.values()), "`scripts` and `automations` are objects by id")
     need(sum(map(len, house.values())) <= MAX_ITEMS, f"at most {MAX_ITEMS} at once")
+    registry = er.async_get(hass)
     made = {f"script.{key}" for key, config in house.get("scripts", {}).items() if config is not None}
     for kind, items in house.items():
         for key, config in items.items():
@@ -274,6 +287,12 @@ async def check(hass: HomeAssistant, house: Any, now: House) -> None:
                 need(service not in FORBIDDEN and service.split(".")[0] not in FORBIDDEN, f"{where}: {service} is not allowed here")
             for entity_id in _entities(config) - _entities(old) - made:
                 need(hass.states.get(entity_id) is not None, f"{where}: there is no {entity_id}")
+            named = {value for name, value in _walk(config) if name == "entity_id" and isinstance(value, str)}
+            for one in named | (_aimed(hass, config, {"switch", "homeassistant"}) or set()):
+                entry = registry.async_get(one)
+                need(not entry or entry.platform != "hassio", f"{where}: {one} belongs to the system, it is not allowed here")
+            entry = registry.async_get(entity_of(hass, kind, key))
+            need(not entry or not entry.disabled_by, f"{where} is disabled in the settings of Home Assistant; the user has to enable it there first")
 
 
 def _members(config: Any) -> set[str]:
@@ -287,7 +306,7 @@ def _members(config: Any) -> set[str]:
     }
 
 
-def _aimed(hass: HomeAssistant, config: Any) -> set[str] | None:
+def _aimed(hass: HomeAssistant, config: Any, domains: set[str]) -> set[str] | None:
     """The entities its actions reach by an area, a device or a label too. None when nobody can tell beforehand."""
     found: set[str] = set()
     for _, node in _walk(config):
@@ -299,7 +318,7 @@ def _aimed(hass: HomeAssistant, config: Any) -> set[str] | None:
             domain = service.split(".")[0]
             if "{" in service or service == "conversation.process":
                 return None
-            if domain not in GUARDED | {"homeassistant", "script", "scene", "automation"}:
+            if domain not in domains:
                 continue
             aim: dict[str, list[str]] = {}
             for key, value in _walk({key: node.get(key) for key in ("target", "data", "data_template", "entity_id")}):
@@ -349,7 +368,7 @@ def guarded(hass: HomeAssistant, house: House, asked: list[str]) -> list[str]:
                 works.append(made.sequence)
         for config in works:
             services = _services(config)
-            aimed = _aimed(hass, config)
+            aimed = _aimed(hass, config, GUARDED | {"homeassistant", "script", "scene", "automation"})
             if aimed is None or {service.split(".")[0] for service in services} & (GUARDED - {"cover"}):
                 return True
             found = aimed | _entities(config) | _members(config) | {service for service in services if service.startswith("script.")}
@@ -388,6 +407,10 @@ class Told(Script):
 
         def started() -> None:
             trial.add(run)
+            if context:
+                ours = {one for _, one, _ in trial.started}
+                busy = {state.entity_id for state in trial.hass.states.async_all("script") if state.state == "on" and state.context.id not in ours}
+                trial.started = [*trial.started[-99:], (run, context.id, busy)]
             trial.going[number] = self._of, self, run
             if started_action:
                 started_action()
@@ -446,6 +469,18 @@ class Told(Script):
                 trial.spawn(trial.over(run, watching))
 
 
+class Helper(ScriptEntity):
+    """A proposed script under a name for the time of the try."""
+
+    lost: Callable[[], None] | None = None
+
+    async def async_will_remove_from_hass(self) -> None:
+        await super().async_will_remove_from_hass()
+        # Home Assistant reads all scripts anew when the person saves one, and drops this one.
+        if self.lost:
+            self.lost()
+
+
 class Held:
     """The conditions of an automation, which also tell the one that did not hold."""
 
@@ -492,6 +527,11 @@ class Trial:
         self._tasks: set[asyncio.Task[Any]] = set()
         self._off: Callable[[], None] | None = None
         self._replaced: list[str] = []
+        # The runs with their contexts, which a script they have started carries too, and the scripts that were at work before.
+        self.started: list[tuple[dict[str, Any], str, set[str]]] = []
+        # The proposed scripts under names for the time of the try, for what is tried to call.
+        self._helpers: dict[str, Helper] = {}
+        self._names: dict[str, str] = {}
 
     @property
     def listening(self) -> bool:
@@ -523,7 +563,7 @@ class Trial:
         had = self._made.get(of)
         if had and had[0] == config and (kind == "scripts" or self._alive(had[1])):
             return had[1]
-        made = await _valid(self.hass, kind, key, config)
+        made = await _valid(self.hass, kind, key, self._renamed(config, self._names))
         if kind == "scripts":
             one: Told | AutomationEntity = Told(self, of, config, made, made.get("variables"))
         else:
@@ -572,8 +612,72 @@ class Trial:
         else:
             await away()
 
-    async def run(self, kind: str, key: str, config: dict[str, Any], context: Context) -> None:
+    def helping(self) -> bool:
+        """Whether a proposed script is at work: Home Assistant would cut it short by reading its scripts anew."""
+        return any(one.unique_id.startswith(TRY) and (one.is_on or self.going) for one in self.hass.data[SCRIPTS].entities)
+
+    def _renamed(self, value: Any, names: dict[str, str], key: str = "") -> Any:
+        """The same, calling the scripts of the proposal and not those of the same name in Home Assistant."""
+        if isinstance(value, dict):
+            return {name: self._renamed(inner, names, str(name)) for name, inner in value.items()}
+        if isinstance(value, list):
+            return [self._renamed(inner, names, key) for inner in value]
+        if isinstance(value, str) and (key in ("entity_id", "action", "service", "service_template") or "{" in value):
+            for script, name in names.items():
+                for old in {f"script.{script}", entity_of(self.hass, "scripts", script)}:
+                    value = re.sub(rf"(?<![\w.]){re.escape(old)}(?!\w)", name, value, flags=re.IGNORECASE)
+        return value
+
+    async def _help(self, house: House) -> None:
+        """Give Home Assistant the proposed scripts that the others call."""
+        component, scripts = self.hass.data[SCRIPTS], {key: config for key, config in house["scripts"].items() if config}
+        called = [key for key in scripts if self._renamed(house, {key: "script.other"}) != house]
+        if set(called) == set(self._helpers) and all(component.get_entity(one.entity_id) is one for one in self._helpers.values()):
+            return
+        for of in list(self._made):
+            await self._drop(of)
+        self._dismiss()
+        # The names first: they may call each other.
+        names = {key: f"{TRY}{key}_{self.next_number()}" for key in called}
+        self._names = {key: f"script.{name}" for key, name in names.items()}
+        for key, name in names.items():
+            config = self._renamed(scripts[key], self._names)
+            self._helpers[key] = Helper(self.hass, name, await _valid(self.hass, "scripts", name, config), config, None)
+        await component.async_add_entities(list(self._helpers.values()))
+        for one in self._helpers.values():
+            one.lost = lambda: self.spawn(self._recheck())
+
+    def _dismiss(self) -> None:
+        """Take these scripts away, once nothing that calls them is at work."""
+        helpers, self._helpers, self._names = list(self._helpers.values()), {}, {}
+        if not helpers:
+            return
+        for one in helpers:
+            one.lost = None
+        calling = set(self.going)
+
+        async def away() -> None:
+            while calling & set(self.going) or any(one.script.is_running for one in helpers):
+                await asyncio.sleep(0.5)
+            for one in helpers:
+                if self.hass.data[SCRIPTS].get_entity(one.entity_id) is one:
+                    await one.async_remove()
+            self._sweep()
+
+        self.spawn(away())
+
+    def _sweep(self) -> None:
+        """A script always enters the registry, and what is left there of a try would stay for good."""
+        registry = er.async_get(self.hass)
+        for entry in list(registry.entities.values()):
+            if entry.platform == SCRIPTS and entry.unique_id.startswith(TRY) and not self.hass.data[SCRIPTS].get_entity(entry.entity_id):
+                registry.async_remove(entry.entity_id)
+
+    async def run(self, house: House, kind: str, key: str, context: Context) -> None:
         """Do its actions now, for real, and write down how each of them went."""
+        if self._off is None:
+            await self._help(house)
+        config = house[kind][key]
         one = await self._ready(kind, key, config)
         state = self.hass.states.get(entity_of(self.hass, kind, key))
         if isinstance(one, AutomationEntity):
@@ -588,9 +692,19 @@ class Trial:
         except Exception as err:  # noqa: BLE001 - an action may fail in any way, and its step already says how
             _LOGGER.info("A try failed: %s", err)
 
+    def _left(self, run: dict[str, Any]) -> list[str]:
+        """The scripts that a run has started and that are still at work."""
+        return [
+            state.entity_id for state in self.hass.states.async_all("script") if state.state == "on"
+            for one, context, busy in self.started if one is run and state.context.id == context and state.entity_id not in busy
+        ]
+
     async def over(self, run: dict[str, Any], watching: list[asyncio.Task[Any]]) -> None:
         if watching:
             await asyncio.wait(watching)
+        # A script it has started and not waited for is still its work, with its Stop.
+        while self._left(run):
+            await asyncio.sleep(0.5)
         run["going"] = False
         self.changed()
 
@@ -632,14 +746,20 @@ class Trial:
             run["stopped"] = True
         for script, _ in mine:
             await script.async_stop()
+        for run in self.runs:
+            if of in (None, run["of"]) and (on := self._left(run)):
+                run["stopped"] = True
+                await self.hass.services.async_call("script", "turn_off", {"entity_id": on}, blocking=True)
 
     def forget(self) -> None:
         """The runs that are over. One under way stays on the screen, with its Stop."""
         self.runs = [run for run in self.runs if run["going"]]
+        self.started = [one for one in self.started if one[0]["going"]]
 
     async def listen(self, house: House) -> None:
         """Let the proposed automations wait for what starts them, and what they replace be silent meanwhile."""
         await self.quiet()
+        await self._help(house)
         ready = [await self._ready("automations", key, config) for key, config in house["automations"].items() if config]
         off = [
             entity_id for key in house["automations"]
@@ -666,7 +786,8 @@ class Trial:
     async def _recheck(self) -> None:
         """Reading its files anew, Home Assistant drops the try, or turns on what it replaces: that ends it."""
         async with self.lock:
-            if self._off and (not self.listening or any(self.hass.states.is_state(one, "on") for one in self._replaced)):
+            gone = any(self.hass.data[SCRIPTS].get_entity(one.entity_id) is not one for one in self._helpers.values())
+            if self._off and (gone or not self.listening or any(self.hass.states.is_state(one, "on") for one in self._replaced)):
                 await self.quiet()
 
     async def quiet(self) -> None:
@@ -676,10 +797,12 @@ class Trial:
             self._off = None
         for of in list(self._made):
             await self._drop(of)
+        self._dismiss()
         await self.restore()
         self.changed()
 
     async def restore(self) -> None:
+        self._sweep()
         try:
             off = json.loads(await self.hass.async_add_executor_job(self.notes.read_text, "utf-8"))
         except (OSError, ValueError):

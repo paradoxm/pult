@@ -91,6 +91,10 @@ export default async (page, panel) => {
   ok('a try can be ended without a decision', !(await get()).listening && !!(await get()).proposal);
   await press('Вернуть');
   ok('Put back leaves the old one as it was', await panel.evaluate(node => Object.values(node.hass.states).some(one => one.attributes.id === 'old_one' && one.state === 'on' && one.attributes.friendly_name === 'Старая')));
+  await panel.evaluate(node => { const id = Object.values(node.hass.states).find(one => one.attributes.id === 'old_one').entity_id; return node.hass.callService('automation', 'turn_off', {entity_id: id}); });
+  await ask('change the old one');
+  await says('one that is turned off is told to stay off', 'Сейчас выключена в Home Assistant и останется выключенной');
+  await press('Вернуть');
   await ask('drop the old one');
   await says('a removal is told before it is done', 'Старая Будет удалена');
   await press('Вернуть');
@@ -117,10 +121,11 @@ export default async (page, panel) => {
   await says('one made from a blueprint shows what it is made from', 'Свет в коридоре новое', 'homeassistant/motion_light.yaml', 'light.bed_light');
   await press('Вернуть');
 
-  await ask(`exactly ${JSON.stringify({automations: {hall: {alias: 'Свет в коридоре', variables: {dark: true}, triggers: [{trigger: 'state', entity_id: 'switch.decorative_lights', id: 'lamp'}],
+  await ask(`exactly ${JSON.stringify({automations: {hall: {alias: 'Свет в коридоре', variables: {dark: true, door: 'cover.garage_door'}, triggers: [{trigger: 'state', entity_id: 'switch.decorative_lights', id: 'lamp'}],
     conditions: [{condition: 'trigger', id: 'lamp'}, '{{ dark }}', {condition: 'state', entity_id: 'switch.ac', state: 'off'}], actions: Array(12).fill({delay: 1})}}})}`);
   await until(async () => (await text()).includes('сейчас да'));
   ok('only what can be known before the event is marked', (await log.locator('.house small.yes, .house small.no').count()) === 1, await text());
+  await says('its variables are told, with the names of devices', 'Где dark: true door: Garage Door');
   await log.evaluate(node => { node.scrollTop = 0; });
   await call('switch.turn_on', 'switch.ac');
   await until(async () => (await text()).includes('сейчас нет'));

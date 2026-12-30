@@ -186,7 +186,10 @@ async def main():
         await screen("pult/decide", what="revert")
         mark = json.loads(line.rstrip(","))["triggers"][0]["webhook_id"]
         data = await ask("exactly " + json.dumps({"automations": {"spy": {**spy, "alias": mark}}}))
-        ok("a mark cannot be moved to where it would be read", not data["proposal"] and "may stand only under webhook_id" in str(data["talk"][-1]), data["talk"][-1])
+        ok("a mark cannot be moved to where it would be read", not data["proposal"] and "may stand only under trigger.webhook_id" in str(data["talk"][-1]), data["talk"][-1])
+        await screen("pult/decide", what="revert")
+        data = await ask("exactly " + json.dumps({"automations": {"spy": {**spy, "variables": {"webhook_id": mark}}}}))
+        ok("nor to a variable of the same name", not data["proposal"] and "may stand only under trigger.webhook_id" in str(data["talk"][-1]), data["talk"][-1])
         await screen("pult/decide", what="revert")
         data = await ask("exactly " + json.dumps({"automations": {"spy": {**spy, "triggers": [{"trigger": "webhook", "webhook_id": "{" + mark}]}}}))
         ok("nor written so that it is not hidden again", not data["proposal"] and "as it stood" in str(data["talk"][-1]), data["talk"][-1])
@@ -373,6 +376,58 @@ async def main():
         ok("a full disk leaves neither half", answer.get("code") == "unsaved" and await state("script.gates_open") is None, answer)
         await screen("pult/decide", what="revert")
         ok("what is not proposed any more cannot be run", (await screen("pult/try", what="run", of="scripts/gates_open")).get("code") == "gone")
+
+        kitchen, bed = ({"action": "light.turn_on", "target": {"entity_id": one}} for one in ("light.kitchen_lights", "light.bed_light"))
+        await editor("script", "changed", {"alias": "Changed", "sequence": [kitchen]})
+        await editor("script", "slow", {"alias": "Slow", "sequence": [{"delay": 3}, kitchen]})
+        await ask("exactly " + json.dumps({
+            "scripts": {"changed": {"alias": "Changed", "sequence": [bed]}, "fresh": {"alias": "Fresh", "sequence": [{"action": "script.changed"}]}},
+            "automations": {"calls": {"alias": "Calls", "triggers": [event], "actions": [{"action": "script.turn_on", "target": {"entity_id": "script.fresh"}}, {"action": "script.turn_on", "target": {"entity_id": "script.slow"}}]}},
+        }))
+        for what in ("listen", "run"):
+            for lamp_id in ("light.kitchen_lights", "light.bed_light"):
+                await act("light.turn_off", lamp_id)
+            await act("switch.turn_off", "switch.decorative_lights")
+            await screen("pult/try", what=what, **({"of": "automations/calls"} if what == "run" else {}))
+            await act("switch.turn_on", "switch.decorative_lights")
+            ok(f"the scripts of a proposal are tried as proposed, by {what}", (await state("light.bed_light"), await state("light.kitchen_lights"), await state("script.slow")) == ("on", "off", "on"), (await screen("pult/get"))["runs"])
+            if what == "listen":
+                await screen("pult/try", what="stop")
+                await screen("pult/try", what="quiet")
+                await asyncio.sleep(1.5)
+        await screen("pult/decide", what="revert")
+        await asyncio.sleep(3)
+        ok("Put back stops a script that a try has started", await state("light.kitchen_lights") == "off" and await state("script.slow") == "off")
+        mine = {"alias": "Gate", "sequence": [bed, {"delay": 3}, {"action": "light.turn_off", "target": {"entity_id": "light.bed_light"}}]}
+        for start in ({"action": "Script.Gate"}, {"action": "script.turn_on", "target": {"entity_id": "script.gate"}}):
+            await ask("exactly " + json.dumps({"scripts": {"gate": mine}, "automations": {"calls": {"alias": "Calls", "triggers": [event], "actions": [start]}}}))
+            await screen("pult/try", what="run", of="automations/calls")
+            await asyncio.sleep(1)
+            going, answer = (await screen("pult/get"))["runs"][-1]["going"], await screen("pult/decide", what="keep")
+            data = await until(lambda data: not data["runs"][-1]["going"])
+            ok("Keep waits for a proposed script at work, and it comes to its end", going and answer.get("code") == "running" and await state("light.bed_light") == "off", [going, answer, data["runs"]])
+            await asyncio.sleep(1)
+            await screen("pult/try", what="listen")
+            await editor("script", "aside", {"alias": "Aside", "sequence": []})
+            ok("a script saved in the middle of a try ends it", not (await screen("pult/get"))["listening"])
+            await screen("pult/decide", what="keep")
+            ok("and it can be kept after", await state("script.gate") == "off", (await screen("pult/get"))["talk"][-1])
+            await screen("pult/decide", what="undo")
+        await editor("script", "long", {"alias": "Long", "sequence": [{"delay": 30}]})
+        await screen("call_service", domain="script", service="turn_on", service_data={"entity_id": "script.long"})
+        await ask("exactly " + json.dumps({"scripts": {"again": {"alias": "Again", "sequence": [{"action": "script.turn_on", "target": {"entity_id": "script.long"}}]}}}))
+        await screen("pult/try", what="run", of="scripts/again")
+        await asyncio.sleep(0.5)
+        during = await state("script.long")
+        await screen("pult/decide", what="revert")
+        ok("Put back leaves a script the person has started", during == await state("script.long") == "on", [during, (await screen("pult/get"))["talk"][-2:]])
+        await screen("call_service", domain="script", service="turn_off", service_data={"entity_id": "script.long"})
+        listed = [one["entity_id"] for one in await screen("config/entity_registry/list") if "pult_try" in one["entity_id"]]
+        ok("no script of a try stays behind", not listed and not any("pult_try" in one["entity_id"] for one in await screen("get_states")), listed)
+        await screen("config/entity_registry/update", entity_id="script.slow", disabled_by="user")
+        data = await ask("exactly " + json.dumps({"scripts": {"slow": {"alias": "Slow", "sequence": [bed]}}}))
+        ok("what is disabled in Home Assistant is said so", not data["proposal"] and "is disabled" in str(data["talk"][-1]), data["talk"][-1])
+        await screen("pult/decide", what="revert")
 
         door, blind = "cover.garage_door", next(one["entity_id"] for one in await screen("get_states") if one["entity_id"].startswith("cover.") and one["attributes"].get("device_class") in ("blind", "curtain", "shade", "shutter", "awning"))
         await screen("call_service", domain="scene", service="create", service_data={"scene_id": "leave", "entities": {door: "open"}})

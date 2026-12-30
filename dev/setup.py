@@ -59,6 +59,8 @@ async def main():
                 for pool in (lights, climates):
                     if pool:
                         await call(type="config/device_registry/update", device_id=devices[pool.pop(0)], area_id=area)
+            # The last room has a thermometer and no heating.
+            await call(type="config/device_registry/update", device_id=devices["sensor.outside_temperature"], area_id=area)
         flow = {"handler": "pult"}
         async with s.post(URL + "/api/config/config_entries/flow", headers=head, json=flow) as r:
             fid = (await r.json())["flow_id"]

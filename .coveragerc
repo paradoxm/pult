@@ -1,0 +1,9 @@
+[run]
+parallel = true
+relative_files = true
+source = custom_components/pult
+
+[report]
+show_missing = true
+skip_covered = true
+fail_under = 98

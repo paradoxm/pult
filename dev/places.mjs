@@ -16,7 +16,7 @@ export default async (page, panel) => {
     ...start.pages[0].widgets.slice(0, 4),
     button('over', {on: 'w3', at: 'top-right', size: [64, 64]}, 'more'),
     {id: 'spot', module: 'clock', w: 4, h: 1, place: {x: 9, y: 7}},
-    {id: 'when', module: 'clock', w: 3, h: 1, show: {entity: light, state: 'on'}},
+    {id: 'when', module: 'clock', w: 3, h: 1, look: {fg: '#ff0000'}, show: {entity: light, state: 'on'}},
   ];
   layout.pages.push({id: 'secret', title: 'Secret', hidden: true, widgets: [{id: 's1', module: 'clock', w: 12, h: 3}]});
   layout.windows = [
@@ -68,7 +68,7 @@ export default async (page, panel) => {
   const kept = await at('w3').locator(':scope > iframe').elementHandle();
   await call('turn_on', light); await wait(1500);
   ok('a window opens by itself', await window_.isVisible() && await at('b1').isVisible());
-  ok('and the widget appears', await at('when').isVisible());
+  ok('and the widget appears, in its own colour', await at('when').isVisible() && await at('when').frameLocator('iframe').locator('body').evaluate(node => getComputedStyle(node).color) === 'rgb(255, 0, 0)');
   ok('while the others are not redrawn', await kept.evaluate(node => node.isConnected));
   await panel.locator('.window').getByRole('button', {name: 'Закрыть'}).click(); await wait(400);
   await page.evaluate(([i]) => document.querySelector('home-assistant').hass.callService('light', 'turn_on', {entity_id: i, brightness: 90}), [light]); await wait(1200);
@@ -94,8 +94,21 @@ export default async (page, panel) => {
   await at('w3').locator(':scope > .cover .pick').click({position: {x: 60, y: 200}});
   await page.screenshot({path: '/tmp/p3.png'});
   await at('w3').locator(':scope > .cover').getByRole('button', {name: 'Убрать'}).click(); await wait();
+  const spots = async () => { const {w, h, place} = (await ws({type: 'pult/get'})).current.layout.pages[0].widgets.find(it => it.id === 'spot'); return [w, h, place.x, place.y].join(); };
+  const spotted = await spots(), moves = [];
+  await at('spot').locator('.pick').click();
+  for (const name of ['Вправо', 'Вверх', 'Вниз', 'Вниз', 'Уже', 'Шире', 'Выше', 'Ниже']) {
+    await at('spot').getByRole('button', {name, exact: true}).click(); await wait(350);
+    moves.push(await spots());
+  }
+  ok('and every way and size', spotted === '4,1,8,7' && moves.join(' ') === '4,1,9,7 4,1,9,6 4,1,9,7 4,1,9,8 3,1,9,8 4,1,9,8 4,2,9,8 4,1,9,8', [spotted, ...moves].join(' '));
+  ok('but not off the edge', await at('spot').getByRole('button', {name: 'Вправо'}).isDisabled() && await at('spot').getByRole('button', {name: 'Шире'}).isDisabled());
+  await at('when').locator('.pick').click();
+  await at('when').getByRole('button', {name: 'Раньше'}).click(); await wait();
+  const order = (await ws({type: 'pult/get'})).current.layout.pages[0].widgets.map(w => w.id);
+  ok('a widget in the row steps over a placed one', order.indexOf('when') < order.indexOf('w4') && order.indexOf('when') < order.indexOf('spot'), order.join());
   const edited = (await ws({type: 'pult/get'})).current.layout.pages[0].widgets;
-  ok('a placed widget moves by hand', edited.find(w => w.id === 'spot').place.x === 8);
+  ok('a placed widget moves by hand', edited.find(w => w.id === 'spot').place.x === 9);
   ok('what sat on a removed widget goes with it', !edited.some(w => ['w3', 'over'].includes(w.id)));
   await panel.getByRole('button', {name: 'Готово'}).click(); await wait(400);
 
@@ -116,6 +129,14 @@ export default async (page, panel) => {
   await panel.locator('.spark').click(); await wait(400);
   ok('with no tabs the AI window has the buttons', !await panel.locator('nav').isVisible() && await panel.locator('.tools').getByRole('button', {name: 'Правка'}).isVisible() && await panel.locator('.tools button').count() < 3);
   await page.screenshot({path: '/tmp/p7.png'});
+  const toggled = page.evaluate(() => new Promise(done => addEventListener('hass-toggle-menu', () => done(true), {once: true})));
+  await panel.evaluate(node => node.toggleAttribute('narrow', true)); await panel.evaluate(node => node.draw());
+  await panel.locator('.tools').getByRole('button', {name: 'Меню'}).click();
+  ok('and the menu where the sidebar is hidden', await toggled);
+  await panel.evaluate(node => { node.toggleAttribute('narrow', false); node.draw(); });
+  await panel.locator('.tools').getByRole('button', {name: 'Правка'}).click();
+  ok('and the way out of editing', await panel.locator('.tools').getByRole('button', {name: 'Готово'}).isVisible());
+  await panel.locator('.tools').getByRole('button', {name: 'Готово'}).click();
   ok('and no names of pages', !(await panel.locator('section').innerText()).includes('Secret'));
   await page.keyboard.press('Escape');
 

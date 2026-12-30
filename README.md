@@ -2,6 +2,8 @@
 
 **A Home Assistant dashboard you change by talking to it.**
 
+[![Coverage: at least 98 %](https://img.shields.io/badge/coverage-%E2%89%A5%2098%25-brightgreen)](https://github.com/paradoxm/pult/actions/workflows/validate.yaml)
+
 https://github.com/user-attachments/assets/4d77c5f0-6cd8-4e9a-8dfa-5b16381eb8a6
 
 Press the AI button in the corner and type *"add a temperature graph for the bedroom"*, *"swap the music and the heating"* or *"make the
@@ -120,9 +122,14 @@ dev/check_addon.sh   # finding the AI Agent add-on, needs Docker
 ```
 
 The throwaway home opens on `http://127.0.0.1:8124`, user `test`, password `test-only`. With it running, `dev/flows.mjs`,
-`dev/places.mjs`, `dev/frames.mjs` and `dev/phone.mjs` try the dashboard in a browser (`node shot.mjs out.png 1400 900 places.mjs`),
+`dev/places.mjs`, `dev/frames.mjs`, `dev/troubles.mjs` and `dev/phone.mjs` try the dashboard in a browser (`node shot.mjs out.png 1400 900 places.mjs`),
 and `dev/check_server.py` tries what the server promises. Start the home afresh before each. GitHub runs them all for
 every pull request.
+
+Together they must run at least 98 % of the lines of the server and of `panel.js`, or the pull request cannot be merged. To count
+at home, set `COVER` to an empty folder before every command above, stop the home with `docker stop -t 40 pult-test`, then
+`COVERAGE_FILE=$COVER/python coverage combine`, `coverage report` and `node dev/coverage.mjs $COVER`. The modules inside the
+widgets are tried by the same checks and not counted.
 
 To write a widget by hand, put a `.js` file in `config/pult/current/modules`. [GUIDE.md](custom_components/pult/GUIDE.md)
 says how; it is the same text the AI gets.

@@ -10,6 +10,9 @@ on:
 
 permissions: {}
 
+env:
+  COVER: /tmp/pult_cover
+
 jobs:
   marketplace:
     runs-on: ubuntu-latest
@@ -24,9 +27,14 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v7
-      - run: pipx run pytest tests
+      - run: pipx install uv && mkdir "$COVER"
+      - run: COVERAGE_FILE="$COVER/python" uv run --with pytest --with coverage coverage run -m pytest tests
       - run: cp custom_components/pult/www/panel.js "$RUNNER_TEMP/panel.mjs" && node --check "$RUNNER_TEMP/panel.mjs"
       - run: for file in custom_components/pult/modules/*.js custom_components/pult/www/runtime.js; do node --check "$file" || exit 1; done
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ran-tests
+          path: ${{ env.COVER }}
 
   home:
     runs-on: ubuntu-latest
@@ -40,6 +48,7 @@ jobs:
           - node shot.mjs out.png 1400 900 places.mjs
           - node shot.mjs out.png 1200 800 frames.mjs
           - PHONE=1 node shot.mjs out.png 360 800 phone.mjs
+          - node shot.mjs out.png 1280 800 troubles.mjs
           - uv run --with aiohttp python check_server.py
           - ./check_addon.sh
     defaults:
@@ -47,6 +56,33 @@ jobs:
         working-directory: dev
     steps:
       - uses: actions/checkout@v7
-      - run: pipx install uv && npm install --prefix /tmp/pw playwright-core
+      - run: pipx install uv && npm install --prefix /tmp/pw playwright-core && mkdir -m 777 "$COVER"
       - run: ./run.sh
       - run: ${{ matrix.check }}
+      # Home Assistant writes down what ran when it stops.
+      - run: docker stop -t 40 pult-test && sudo chmod -R a+rw "$COVER"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ran-${{ strategy.job-index }}
+          path: ${{ env.COVER }}
+
+  coverage:
+    needs: [tests, home]
+    # A job that is left out passes for a required one, so this one always runs and fails with the others.
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: ran-*
+          path: ${{ env.COVER }}
+          merge-multiple: true
+      - run: pipx install coverage
+      - run: COVERAGE_FILE="$COVER/python" coverage combine && COVERAGE_FILE="$COVER/python" coverage report
+      - if: always()
+        run: node dev/coverage.mjs "$COVER" 98

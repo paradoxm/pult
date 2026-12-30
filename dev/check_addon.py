@@ -3,17 +3,103 @@
 import asyncio
 import json
 import sys
+import time
 from pathlib import Path
 from types import SimpleNamespace as Fake
 from unittest.mock import AsyncMock, patch
 
 sys.path.insert(0, "/config")
+import aiohttp  # noqa: E402
 from aiohasupervisor import SupervisorError  # noqa: E402
+from aiohttp import web  # noqa: E402
 
 from custom_components.pult import Pult, addon, agent, config_flow  # noqa: E402
 
 
+async def refusal(work) -> tuple[str, str]:
+    try:
+        await work
+    except agent.AgentError as err:
+        return err.code, str(err)
+    raise AssertionError("it was not refused")
+
+
+async def other_end() -> None:
+    """What may be at the address instead of a working AI Agent."""
+
+    async def endless(request):
+        return web.json_response({"id": "j", "status": "running", "partial": "still at it"})
+
+    async def cancel(request):
+        cancelled.append(request.match_info["id"])
+        return web.json_response({})
+
+    async def stranger(request):
+        return web.json_response(["another", "service"])
+
+    cancelled: list[str] = []
+    app = web.Application()
+    app.add_routes([web.get("/health", stranger), web.post("/jobs/{id}/cancel", cancel), web.route("*", "/{path:.*}", endless)])
+    runner = web.AppRunner(app, shutdown_timeout=0)
+    await runner.setup()
+    site = web.TCPSite(runner, "127.0.0.1", 0)
+    await site.start()
+    url = f"http://127.0.0.1:{site._server.sockets[0].getsockname()[1]}"
+    async with aiohttp.ClientSession() as session:
+        works = agent.Agent(session, url, "k", "claude", "opus")
+        assert (await refusal(works.health()))[0] == "failed"
+        assert not await works.say("too early", {})
+        told = []
+        with patch.object(agent, "MAX_POLLS", 2):
+            job = works.change("p", "g", {"layout.json": "{}"}, {}, lambda *what: told.append(what))
+            assert (await refusal(job))[0] == "timeout"
+        assert told == [("still at it", None)] * 2
+        assert cancelled == ["j"], "work nobody waits for must not go on spending the plan"
+        await runner.cleanup()
+        with patch.object(agent, "LOST_PAUSE", 0.01):
+            assert (await refusal(works._patient("/jobs/j")))[0] == "offline"
+
+
+async def stopped_while_writing() -> None:
+    """Stop comes while a proposal is on its way to the disk."""
+    hass = Fake(
+        config=Fake(path=lambda name: "/tmp/" + name), data={"pult": set()},
+        states=Fake(async_all=lambda: [Fake(entity_id="light.a")]),
+        async_add_executor_job=lambda job, *more: asyncio.get_running_loop().run_in_executor(None, job, *more),
+    )
+    pult = Pult(hass, Fake(options={"url": "http://a"}))
+    dashboard = {"layout": {}, "theme": {}, "modules": {}}
+    started, written = asyncio.Event(), []
+    loop = asyncio.get_running_loop()
+
+    def propose(made, note):
+        loop.call_soon_threadsafe(started.set)
+        time.sleep(0.3)
+        written.append(note["said"])
+
+    pult.files = Fake(
+        load_proposal=lambda: None, load=lambda: dashboard, builtin=dict, propose=propose,
+        check=lambda *what: None, save_talk=lambda talk: None,
+    )
+    change = AsyncMock(return_value=("Done.", {"theme.json": "{}"}))
+    with (
+        patch.object(agent.Agent, "change", change), patch("custom_components.pult.check_fields"),
+        patch("custom_components.pult.async_get_clientsession"),
+        patch("custom_components.pult.home.entities", return_value=[]), patch("custom_components.pult.home.abilities", return_value=[]),
+    ):
+        task = asyncio.create_task(pult._change(None, {}))
+        await asyncio.wait_for(started.wait(), 5)
+        task.cancel()
+        await asyncio.sleep(0.05)
+        assert pult.lock.locked(), "nobody may read what is half written"
+        await asyncio.wait({task})
+    assert written == ["Done."] and not pult.lock.locked()
+    assert task.cancelled() and pult.talk[-1] == {"who": "event", "text": "stop"}
+
+
 async def main() -> None:
+    await other_end()
+    await stopped_while_writing()
     hass = Fake(config=Fake(components={"hassio"}, path=lambda name: "/tmp/" + name), data={})
     client = Fake(addons=Fake(list=AsyncMock(), addon_info=AsyncMock()))
     with patch("homeassistant.components.hassio.get_supervisor_client", return_value=client):
@@ -35,6 +121,8 @@ async def main() -> None:
         health.start()
         form = await flow().async_step_user()
         assert form["step_id"] == "addon" and not form["errors"]
+        made = await flow().async_step_addon({"agent": "claude", "model": "opus"})
+        assert made["type"] == "create_entry" and made["options"] == {"agent": "claude", "model": "opus"}
         assert {str(key) for key in form["data_schema"].schema} == {"agent", "model"}
         entry = Fake(options={"agent": "antigravity", "model": "sonnet"})
         with patch.object(config_flow.PultOptionsFlow, "config_entry", entry):
@@ -47,6 +135,10 @@ async def main() -> None:
             assert saved["data"] == {"agent": "claude", "model": "opus"}
             entry.options = {"url": "http://far:7682"}
             assert (await settings.async_step_init())["step_id"] == "typed"
+            form = await settings.async_step_typed({"url": "far:7682", "agent": "claude", "model": "opus"})
+            assert form["errors"] == {"base": "address"}
+            suggested = {str(key): key.description for key in form["data_schema"].schema if key.description}
+            assert suggested["url"] == {"suggested_value": "far:7682"}, "what was typed must not be lost"
         health.stop()
         down = AsyncMock(side_effect=config_flow.AgentError("offline", "no route"))
         with patch.object(config_flow.Agent, "health", down):

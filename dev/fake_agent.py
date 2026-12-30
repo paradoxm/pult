@@ -9,6 +9,7 @@ import uuid
 from aiohttp import web
 
 JOBS: dict[str, dict] = {}
+LAST: dict[str, str] = {}
 ODD = "pult.module({title: {en: 'Moon'}, slots: {}, css: '', setup(root) { root.innerHTML = '<h1 style=\"color:var(--ai);font-style:italic\">☾ 73 %</h1>'; return ctx => {}; }});"
 
 
@@ -31,9 +32,26 @@ async def upload(request):
     return web.json_response({}, status=201)
 
 
+def lose(request, job, what, times):
+    """Drop the line. The client quietly asks once more by itself, so once is not enough to be noticed."""
+    job[what] = job.get(what, 0) + 1
+    if job[what] <= times:
+        request.transport.close()
+
+
 def work(job):
     text = job["prompt"].rsplit("The user asks:\n", 1)[1]
     files = job["in"]
+    if "question" in text:
+        job["result"] = "Which lamp?"
+        return
+    if "garbled" in text:
+        # The second attempt mends it, as the real one does when it is told what is wrong.
+        if "not valid JSON" in text:
+            files["layout.json"] = LAST["layout"].replace('"title": "', '"title": "Mended ', 1)
+        else:
+            LAST["layout"], files["layout.json"] = files["layout.json"], "{"
+        return
     layout = json.loads(files["layout.json"])
     if "tell me" in text:
         job["result"] = job["prompt"].rsplit("The user asks:\n", 1)[0] + "\n".join(line for line in files["attributes.json"].splitlines() if '"light.' in line or '"camera.' in line)
@@ -97,9 +115,8 @@ async def show(request):
     if job["status"] == "running":
         await asyncio.sleep(min(1, max(0, job["until"] - time.monotonic())))
         text = job["prompt"].rsplit("The user asks:\n", 1)[1]
-        if "blink" in text and not job.get("blinked"):
-            job["blinked"] = True
-            request.transport.close()
+        if "blink" in text:
+            lose(request, job, "blinked", 2)
         if "signed out" in text:
             return web.json_response({"status": "failed", "error": "Not logged in · Please run /login"})
         if "bare" in text:
@@ -116,9 +133,8 @@ async def show(request):
 async def fetch(request):
     job, path = JOBS[request.match_info["id"]], request.match_info["path"]
     side, name = path.split("/", 1)
-    if "blink" in job["prompt"] and not job.get("dropped"):
-        job["dropped"] = True
-        request.transport.close()
+    if "blink" in job["prompt"]:
+        lose(request, job, "dropped", 2)
     return web.Response(text=job[side][name])
 
 

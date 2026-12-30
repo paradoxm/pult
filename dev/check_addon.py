@@ -63,7 +63,7 @@ async def other_end() -> None:
 async def stopped_while_writing() -> None:
     """Stop comes while a proposal is on its way to the disk."""
     hass = Fake(
-        config=Fake(path=lambda name: "/tmp/" + name), data={"pult": set()},
+        config=Fake(path=lambda name: "/tmp/" + name, config_dir="/tmp/no-automations"), data={"pult": set()},
         states=Fake(async_all=lambda: [Fake(entity_id="light.a")]),
         async_add_executor_job=lambda job, *more: asyncio.get_running_loop().run_in_executor(None, job, *more),
     )
@@ -160,7 +160,7 @@ async def main() -> None:
         hass.async_create_background_task = lambda work, name: asyncio.create_task(work)
         hass.data["pult"] = {(told := []).append}
         slow.files = Fake(load=dict, builtin=dict, load_proposal=dict, versions=list)
-        hass.async_add_executor_job = AsyncMock(return_value={})
+        hass.async_add_executor_job = AsyncMock(return_value={"proposal": None, "current": {"layout": {}}})
 
         async def busy():
             await asyncio.sleep(3)

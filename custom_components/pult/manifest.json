@@ -5,11 +5,11 @@
   "categories": ["ai_voice"],
   "codeowners": ["@paradoxm"],
   "config_flow": true,
-  "dependencies": ["frontend", "http", "panel_custom", "websocket_api", "history"],
+  "dependencies": ["automation", "frontend", "http", "panel_custom", "script", "websocket_api", "history"],
   "documentation": "https://github.com/paradoxm/pult",
   "integration_type": "service",
   "iot_class": "local_push",
   "issue_tracker": "https://github.com/paradoxm/pult/issues",
   "single_config_entry": true,
-  "version": "0.8.1"
+  "version": "0.9.0"
 }

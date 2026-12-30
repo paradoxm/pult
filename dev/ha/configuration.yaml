@@ -4,6 +4,8 @@ history:
 logbook:
 my:
 demo:
+automation: !include automations.yaml
+script: !include scripts.yaml
 homeassistant:
   name: Test
   language: ru

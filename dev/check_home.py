@@ -422,6 +422,13 @@ async def main():
         await screen("pult/decide", what="revert")
         ok("Put back leaves a script the person has started", during == await state("script.long") == "on", [during, (await screen("pult/get"))["talk"][-2:]])
         await screen("call_service", domain="script", service="turn_off", service_data={"entity_id": "script.long"})
+        half = {"alias": "Half", "sequence": [{"delay": 1}]}
+        await ask("exactly " + json.dumps({"scripts": {"half": half}}))
+        await editor("script", "half", half)
+        answer = await screen("pult/decide", what="keep")
+        ok("a Keep the power has cut is finished by the next one", answer is None and await state("script.half") == "off", answer)
+        await screen("pult/decide", what="undo")
+        ok("and its undo takes away what the first one wrote", await state("script.half") is None)
         listed = [one["entity_id"] for one in await screen("config/entity_registry/list") if "pult_try" in one["entity_id"]]
         ok("no script of a try stays behind", not listed and not any("pult_try" in one["entity_id"] for one in await screen("get_states")), listed)
         await screen("config/entity_registry/update", entity_id="script.slow", disabled_by="user")

@@ -49,6 +49,8 @@ class Pult:
         self.entry = entry
         self.files = Workspace(Path(hass.config.path("pult")))
         self.lock = asyncio.Lock()
+        self.writing = asyncio.Lock()
+        self.version = ""
         self.task: asyncio.Task[None] | None = None
         self.said = ""
         # Set while the AI waits for the limit of its plan: when it goes on.
@@ -87,6 +89,7 @@ class Pult:
                 "revision": revision(current),
                 "proposal": self.files.load_proposal(),
                 "versions": len(self.files.versions()),
+                "seen": self.files.seen(),
             }
 
         if not self.search or self.search.done():
@@ -103,6 +106,7 @@ class Pult:
             proposal.setdefault("home", automate.nothing())
         return {
             **files,
+            "version": self.version,
             "was": proposal["note"].get("home") if proposal else None,
             "runs": list(self.trial.runs),
             "listening": self.trial.listening,
@@ -127,10 +131,11 @@ class Pult:
         return "What happened when the user tried it, oldest first (`held`: the condition of that number was false):\n" + "\n".join(lines) + "\n\n" if lines else ""
 
     async def remember(self) -> None:
-        try:
-            await self.hass.async_add_executor_job(self.files.save_talk, list(self.talk))
-        except OSError as err:
-            _LOGGER.warning("The conversation is not saved: %s", err)
+        async with self.writing:
+            try:
+                await self.hass.async_add_executor_job(self.files.save_talk, list(self.talk))
+            except OSError as err:
+                _LOGGER.warning("The conversation is not saved: %s", err)
 
     def before(self) -> str:
         """The conversation up to the request under way, for an AI that starts anew each time."""
@@ -364,6 +369,7 @@ type PultEntry = ConfigEntry[Pult]
 
 async def async_setup_entry(hass: HomeAssistant, entry: PultEntry) -> bool:
     pult = Pult(hass, entry)
+    pult.version = str((await async_get_integration(hass, DOMAIN)).version)
     if not await hass.async_add_executor_job(pult.files.exists):
         layout = home.starting_layout(hass)
         await hass.async_add_executor_job(pult.files.create, layout)
@@ -371,7 +377,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: PultEntry) -> bool:
     entry.runtime_data = pult
     # A restart in the middle of a trial: what it had silenced speaks again.
     async def wake(_: HomeAssistant) -> None:
-        await pult.trial.restore()
+        async with pult.lock:
+            await pult.trial.restore()
 
     entry.async_on_unload(async_at_started(hass, wake))
 
@@ -493,7 +500,12 @@ def ws_stop(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -> None:
 
 
 @websocket_api.websocket_command(
-    {vol.Required("type"): "pult/decide", vol.Required("what"): vol.In(["keep", "revert", "undo"])}
+    {
+        vol.Required("type"): "pult/decide",
+        vol.Required("what"): vol.In(["keep", "revert", "undo"]),
+        # What was on the screen when the person decided.
+        vol.Optional("seen"): str,
+    }
 )
 @websocket_api.require_admin
 @websocket_api.async_response
@@ -508,6 +520,9 @@ async def ws_decide(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -
     stayed: list[str] = []
 
     async def decide() -> bool:
+        if "seen" in msg and msg["seen"] != await run(pult.files.seen):
+            connection.send_error(msg["id"], "stale", "The dashboard was changed on another screen")
+            return False
         if msg["what"] == "undo":
             try:
                 now = await run(pult.files.load)
@@ -537,7 +552,9 @@ async def ws_decide(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -
             back = None
             if any(house.values()):
                 there = await run(automate.read, hass.config.config_dir)
-                if any(there[kind].get(key) != found[kind].get(key) for kind in automate.KINDS for key in house[kind]):
+                # As proposed already: the power went in the middle of the last Keep.
+                half = [(kind, key) for kind in automate.KINDS for key in house[kind] if there[kind].get(key) == house[kind][key]]
+                if any(there[kind].get(key) != found[kind].get(key) for kind in automate.KINDS for key in house[kind] if (kind, key) not in half):
                     connection.send_error(msg["id"], "newer", "An automation was changed after this was proposed")
                     return False
                 await automate.check(hass, house, there)
@@ -547,6 +564,8 @@ async def ws_decide(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -
                 # First the old ones as they were: an undo brings them back in the state they leave in.
                 await pult.trial.quiet()
                 back = await automate.apply(hass, house)
+                for kind, key in half:
+                    back[kind][key] = found[kind].get(key)
             try:
                 await run(pult.files.save, proposal, True, {"back": back, "made": house} if back else None)
             except OSError:
@@ -596,13 +615,13 @@ async def ws_decide(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -
 async def ws_save(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -> None:
     pult = _pult(hass)
 
-    def save() -> str | None:
+    def save() -> dict[str, str] | None:
         current = pult.files.load()
         if revision(current) != msg.get("base"):
             return None
         made = {**current, "layout": msg["layout"]}
         pult.files.save(made, keep=not msg["more"])
-        return revision(made)
+        return {"revision": revision(made), "seen": pult.files.seen()}
 
     try:
         async with pult.lock:
@@ -622,7 +641,7 @@ async def ws_save(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -> 
     if saved is None:
         connection.send_error(msg["id"], "stale", "The dashboard was changed on another screen")
         return
-    connection.send_result(msg["id"], {"revision": saved})
+    connection.send_result(msg["id"], saved)
     pult.tell({"type": "changed"})
 
 
@@ -642,7 +661,7 @@ async def ws_try(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -> N
     try:
         if msg["what"] == "stop":
             await trial.stop(msg["of"] or None)
-        elif msg["what"] == "listen" and hass.state is CoreState.not_running:
+        elif msg["what"] == "listen" and hass.state is not CoreState.running:
             connection.send_error(msg["id"], "starting", "Home Assistant is still starting")
             return
         elif msg["what"] == "quiet":

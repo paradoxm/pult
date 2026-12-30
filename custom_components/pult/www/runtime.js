@@ -34,7 +34,7 @@ const pult = (() => {
   let asked = 0;
   const waiting = new Map();
   const send = message => parent.postMessage(message, '*');
-  let touched = 0;
+  let down = 0, touched = 0;
   const fail = error => send({type: 'error', message: String(error?.message || error).slice(0, 300)});
   addEventListener('error', event => fail(event.error || event.message));
   addEventListener('unhandledrejection', event => fail(event.reason));
@@ -45,7 +45,7 @@ const pult = (() => {
   });
 
   const api = {
-    call: (slot, service, data = {}, index = 0) => send({type: 'call', slot, service, data, index, touched: Date.now() - touched < 5000}),
+    call: (slot, service, data = {}, index = 0) => send({type: 'call', slot, service, data, index, touched: Date.now() - touched < 1000 || Date.now() - down < 10000}),
     more: (slot, index = 0) => send({type: 'more', slot, index}),
     // A touch in any frame wakes the panel, so whether it was in this one is only known here.
     open: id => { if (navigator.userActivation?.isActive !== false) send({type: 'open', id}); },
@@ -116,7 +116,14 @@ const pult = (() => {
   });
   addEventListener('resize', draw);
   addEventListener('click', () => send({type: 'click'}), true);
-  for (const kind of ['pointerdown', 'pointerup', 'keydown', 'click']) addEventListener(kind, event => { if (event.isTrusted) touched = Date.now(); }, true);
+  for (const kind of ['pointerdown', 'pointerup', 'pointercancel', 'keydown', 'click', 'change']) {
+    addEventListener(kind, event => {
+      if (!event.isTrusted) return;
+      down = kind === 'pointerdown' ? Date.now() : 0;
+      // A finger that scrolls the page has touched nothing here.
+      touched = kind === 'pointercancel' ? 0 : Date.now();
+    }, true);
+  }
   // Keys pressed in a frame never reach the panel by themselves.
   addEventListener('keydown', event => { if (event.key === 'Escape') send({type: 'close'}); });
 

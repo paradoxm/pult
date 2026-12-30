@@ -137,7 +137,7 @@ pult.module({
   layout.json: Pult then shows its own question before every command of that widget. Never add it unasked and
   never draw one, unless the user wants it for only some of the buttons: then the module asks by a second touch.
 - An alarm and a lock ask for their code by themselves: do not draw it. These, sirens, valves, gates and garage doors
-  take a command only within 5 seconds of a touch on the widget.
+  take a command only while a finger is on the widget and for a second after.
 - Never call a service from `setup` or from an update, only in answer to a touch.
 - A button that does several things in turn is bound to a script, `script.<id>`: see `in/HOME.md`. Its slot has
   `domain: ['script']`.

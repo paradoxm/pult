@@ -74,6 +74,8 @@ Assistant starts and every 48 hours. To get one at once, open **Settings → Mar
 **⋮** at the top right, then **Update information**, and the **Update** button appears. Restart Home
 Assistant afterwards.
 
+Your dashboard, its widgets and its history are kept in `config/pult`. Updates do not touch them.
+
 ### Connect the AI
 
 Pult talks to [AI Agent](https://github.com/paradoxm/ha-addon-ai-agent), a Home Assistant add-on that
@@ -109,21 +111,6 @@ hostile module could still try to open a web address from its own frame. Pult sh
 once, yet that one address may already have been requested, so install modules only from people you
 trust.
 
-## Files
-
-Everything of yours is in `config/pult`, apart from the integration, so updates do not touch it.
-
-| Path | What it is |
-| --- | --- |
-| `current/layout.json` | Pages, windows and widgets |
-| `current/theme.json` | Colours, font, line width, glow, surfaces |
-| `current/style.md` | The look in words, once you have changed it |
-| `talk.json` | The conversation with the AI, the last 60 lines |
-| `current/modules/*.js` | Your modules. One named like a built-in module replaces it |
-| `history/` | Earlier versions |
-
-How to write a module: [GUIDE.md](custom_components/pult/GUIDE.md). It is the same text the AI gets.
-
 ## Development
 
 ```sh
@@ -136,6 +123,9 @@ The throwaway home opens on `http://127.0.0.1:8124`, user `test`, password `test
 `dev/places.mjs`, `dev/frames.mjs` and `dev/phone.mjs` try the dashboard in a browser (`node shot.mjs out.png 1400 900 places.mjs`),
 and `dev/check_server.py` tries what the server promises. Start the home afresh before each. GitHub runs them all for
 every pull request.
+
+To write a widget by hand, put a `.js` file in `config/pult/current/modules`. [GUIDE.md](custom_components/pult/GUIDE.md)
+says how; it is the same text the AI gets.
 
 Pull requests are welcome. `main` changes only through them.
 

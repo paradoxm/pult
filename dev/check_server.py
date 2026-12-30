@@ -101,10 +101,14 @@ async def main():
         ok("and then there is nothing to undo", (await screen("pult/decide", what="undo")).get("code") == "nothing")
         saved = await screen("pult/save", layout=first, base=start["revision"])
         data = await screen("pult/get")
-        ok("a save tells the new revision", saved == {"revision": data["revision"]}, saved)
+        ok("a save tells the new revision", saved == {key: data[key] for key in ("revision", "seen")}, saved)
 
         await screen("pult/ask", text="add a moon")
         mine, theirs = await settled(), await guest("pult/get")
+        for what in ("undo", "keep", "revert"):
+            late = await screen("pult/decide", what=what, seen=data["seen"])
+            now = await screen("pult/get")
+            ok(f"{what} on a screen that has not seen the proposal does nothing", late.get("code") == "stale" and now["proposal"] == mine["proposal"] and now["versions"] == mine["versions"], late)
         ok("a proposal is for administrators", mine["proposal"] and theirs["proposal"] is None and not theirs["said"] and not theirs["talk"])
         ok("and everybody hears that something changed", "changed" in guest.events and "progress" not in guest.events, guest.events)
         refused = await guest("pult/decide", what="keep")
@@ -246,6 +250,18 @@ async def main():
         await screen("pult/save", layout=start["current"]["layout"], base=data["revision"])
         await screen("pult/get")
         ok("and of changes after them", "changed" in screen.events, screen.events)
+
+        now = await screen("pult/get")
+        await screen("pult/save", layout=first, base=now["revision"])
+        now = await screen("pult/get")
+        others = [await Screen.open(session, admin) for _ in range(6)]
+        answers = await asyncio.gather(*(one("pult/decide", what="undo", seen=now["seen"]) for one in others))
+        ok("undo on several screens at once goes back one version", (await screen("pult/get"))["versions"] == now["versions"] - 1 and sum(answer is None for answer in answers) == 1, answers)
+        await asyncio.gather(*(one("pult/decide", what="revert") for one in others))
+        told = subprocess.run(["docker", "logs", "pult-test"], capture_output=True, text=True)
+        ok("the conversation is saved whoever speaks at once", "not saved: [Errno 2]" not in told.stdout + told.stderr)
+        for one in others:
+            await one.socket.close()
 
         [entry] = await screen("config_entries/get", domain="pult")
         await screen("config_entries/disable", entry_id=entry["entry_id"], disabled_by="user")

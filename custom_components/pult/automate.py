@@ -288,7 +288,10 @@ async def check(hass: HomeAssistant, house: Any, now: House) -> None:
             for entity_id in _entities(config) - _entities(old) - made:
                 need(hass.states.get(entity_id) is not None, f"{where}: there is no {entity_id}")
             named = {value for name, value in _walk(config) if name == "entity_id" and isinstance(value, str)}
-            for one in named | (_aimed(hass, config, {"switch", "homeassistant"}) or set()):
+            aimed = _aimed(hass, config, {"switch", "homeassistant"})
+            if aimed is None and any(one.platform == "hassio" and one.domain == "switch" and not one.disabled_by for one in registry.entities.values()):
+                need(old is not None and _aimed(hass, old, {"switch", "homeassistant"}) is None, f"{where}: name the switches one by one, without `all` and templates; those of the system are not allowed here")
+            for one in named | (aimed or set()):
                 entry = registry.async_get(one)
                 need(not entry or entry.platform != "hassio", f"{where}: {one} belongs to the system, it is not allowed here")
             entry = registry.async_get(entity_of(hass, kind, key))
@@ -312,11 +315,11 @@ def _aimed(hass: HomeAssistant, config: Any, domains: set[str]) -> set[str] | No
     for _, node in _walk(config):
         if not isinstance(node, dict):
             continue
-        if node.get("domain") in GUARDED and "device_id" in node:
+        if node.get("domain") in GUARDED & domains and "device_id" in node:
             return None
         for service in _services({key: node.get(key) for key in ("action", "service", "service_template")}):
             domain = service.split(".")[0]
-            if "{" in service or service == "conversation.process":
+            if "{" in service or service == "conversation.process" and domains & GUARDED:
                 return None
             if domain not in domains:
                 continue

@@ -46,6 +46,7 @@ export default async (page, panel) => {
     hass.callWS = async ({type, entity_id, target}) => {
       if (type === 'pult/risky') throw {code: 3};
       if (type === 'config/entity_registry/get') {
+        if (entity_id === 'alarm_control_panel.known') return {options: {alarm_control_panel: {default_code: '1'}}};
         if (entity_id === 'lock.odd') throw {code: 'not_found'};
         return {options: entity_id === 'lock.known' ? {lock: {default_code: '1'}} : {}};
       }
@@ -126,10 +127,14 @@ export default async (page, panel) => {
     hass.loadBackendTranslation = async (kind, domain) => domain === 'light' ? Promise.reject({code: 3}) : key => (key.endsWith('alarm_disarm.name') ? 'Снять с охраны' : '');
     add('weather.off', 'unavailable');
     finger(make({h: 'alarm_control_panel.home'}, run(`for (const what of ['alarm_disarm', 'alarm_disarm', 'alarm_arm_home']) api.call('h', what);`)), true);
+    add('alarm_control_panel.known', 'armed_away', {code_format: 'number', friendly_name: 'Lock known'});
+    finger(make({h: 'alarm_control_panel.known'}, run(`api.call('h', 'alarm_disarm');`)));
+    make({h: 'alarm_control_panel.known'}, run(`api.call('h', 'alarm_trigger');`)).spec.confirm = true;
+    make({l: 'light.a'}, run(`const d = {effect: 'round'}; d.d = d; api.call('l', 'turn_on', d);`));
     // The names of the services do not always come, and the question is asked all the same.
     add('light.no', 'off', {friendly_name: 'No'}); add('light.yes', 'off', {friendly_name: 'Yes'});
     for (const id of ['light.no', 'light.yes']) finger(make({l: id}, run(`api.call('l', 'turn_on');`)), true);
-    await heard(9);
+    await heard(10);
     add('script.harmless', 'off'); add('scene.night', 'unknown'); add('camera.yard', 'idle'); add('media_player.hall', 'idle');
     hass.services = {...hass.services, script: {...hass.services.script, open_gate: {fields: {}}}};
     make({s: 'script.harmless', n: 'scene.night', c: 'camera.yard', m: 'media_player.hall', l: 'light.c', w: 'weather.home'}, run(`
@@ -163,6 +168,32 @@ export default async (page, panel) => {
     return result;
   });
   server.close();
+  // A module gone wrong, that asks for the door all the time.
+  await panel.evaluate(panel => {
+    const Widget = panel.widgets[0].constructor, {runtime, font, view, w, data, hass} = panel, id = 'cover.garage_door';
+    window.moved = [];
+    const stand = {hass: {states: {[id]: hass.states[id]}, services: hass.services, callService: async () => moved.push(Date.now())}, runtime, font, view, w, data, lang: 'ru', leaveChat() {}};
+    const widget = new Widget(stand, {id: 'x', module: 'x', bind: {g: id}}, `pult.module({slots: {g: {}}, setup(root, api) { root.style.height = '150px'; setInterval(() => api.call('g', 'open_cover'), 600); return () => {}; }});`, {proposed: false, clear: false});
+    const listener = event => { if (event.source === widget.frame.contentWindow) widget.receive(event.data); };
+    addEventListener('message', listener);
+    widget.node.id = 'mad';
+    widget.node.style.cssText = 'position:fixed;inset:0 auto auto 0;width:300px;height:200px;z-index:99';
+    document.body.append(widget.node);
+    window.calm = () => { removeEventListener('message', listener); widget.node.remove(); };
+  });
+  const moved = () => page.evaluate(() => window.moved.length);
+  await page.waitForTimeout(2500);
+  ok('a door does not move by a widget itself', await moved() === 0, await moved());
+  await page.mouse.move(100, 100);
+  await page.mouse.down();
+  await page.waitForTimeout(2500);
+  const held = await moved();
+  await page.mouse.up();
+  await page.waitForTimeout(1300);
+  const after = await moved();
+  await page.waitForTimeout(2000);
+  ok('it does under a finger that holds, and a second after no more', held >= 3 && await moved() === after, [held, after, await moved()]);
+  await page.evaluate(() => window.calm());
   const visits = [], sink = http.createServer((request, response) => { visits.push(request.url); response.writeHead(204).end(); });
   sink.on('connection', () => visits.push('a connection'));
   await new Promise(done => sink.listen(34781, '127.0.0.1', done));
@@ -224,7 +255,7 @@ export default async (page, panel) => {
   ok('a module gets a forecast and states, and no more', seen.all.join() === '[{"forecast":[1]},null,[[1000,"on"]],null]', seen.all);
   ok('up and down on a plain lamp are on and off', seen.calls.filter(call => call[1] === 'light.plain').map(call => call[0]).join() === 'turn_on,turn_off', seen);
   ok('a lock asks for its code unless Home Assistant has one', seen.codes.slice(0, 5).join() === 'asked,lock.a 1234,lock.known undefined,asked,lock.odd 1234', seen.codes);
-  ok('an alarm is not touched without the code, and arming asks for none', seen.codes.slice(5).sort().join() === 'alarm_arm_home undefined,alarm_disarm 4321,asked,asked', seen.codes);
+  ok('an alarm is not touched without the code, unless Home Assistant has one, and arming asks for none', seen.codes.slice(5).sort().join() === 'alarm_arm_home undefined,alarm_disarm 4321,alarm_disarm undefined,asked,asked', seen.codes);
   ok('only a widget that is told to asks, and names the action', seen.asked.slice().sort().join('|') === ['Lock alarm: alarm arm home', 'Lock alarm: Снять с охраны', 'Lock alarm: Снять с охраны', 'No: turn on', 'Yes: turn on'].map(text => text + '. Выполнить?').sort().join('|'), seen.asked);
   ok('No is no, and Yes is yes', !seen.calls.some(call => call[1] === 'light.no') && seen.calls.some(call => call[1] === 'light.yes'), seen.calls);
   ok('a sensor that is lost for a moment changes nothing on the screen', seen.doors.join() === 'true,true,true,true,false,true,true,false', seen.doors);

@@ -13,9 +13,11 @@ sys.path.insert(0, "/config")
 import aiohttp  # noqa: E402
 from aiohasupervisor import SupervisorError  # noqa: E402
 from aiohttp import web  # noqa: E402
+from homeassistant.core import CoreState  # noqa: E402
 from homeassistant.util.file import WriteError  # noqa: E402
 
-from custom_components.pult import Pult, addon, agent, automate, config_flow  # noqa: E402
+from custom_components.pult import Pult, addon, agent, automate, config_flow, ws_try  # noqa: E402
+from custom_components.pult.workspace import InvalidDashboard  # noqa: E402
 
 
 async def refusal(work) -> tuple[str, str]:
@@ -133,7 +135,55 @@ async def half_written() -> None:
             assert [item["alias"] for item in automate.load_yaml(str(automations))] == ["First", "Second", "No id"]
 
 
+async def not_the_system() -> None:
+    """An add-on has a switch, when the person has enabled it, and an automation must not reach it."""
+    entries = {"switch.addon": Fake(platform="hassio", domain="switch", disabled_by=None), "switch.lamp": Fake(platform="demo", domain="switch", disabled_by=None)}
+    registry = Fake(entities=entries, async_get=entries.get, async_get_entity_id=lambda *what: None)
+    hass = Fake(states=Fake(get=lambda one: Fake(entity_id=one)))
+
+    async def passes(target, old=None):
+        config = {"alias": "A", "actions": [{"action": "switch.turn_off", **target}]}
+        try:
+            await automate.check(hass, {"automations": {"a": config}}, {"automations": {"a": {"alias": "A", "actions": [old]}} if old else {}})
+        except InvalidDashboard:
+            return False
+        return True
+
+    reach = lambda hass, aim: Fake(referenced=set(aim.entity_ids), indirectly_referenced=set())  # noqa: E731
+    everything, guess = {"target": {"entity_id": "all"}}, {"target": {"entity_id": "{{ states.switch | map(attribute='entity_id') | list }}"}}
+    with (
+        patch.object(automate, "_valid", AsyncMock(return_value={})), patch.object(automate.er, "async_get", return_value=registry),
+        patch.object(automate, "async_extract_referenced_entity_ids", reach),
+        patch.object(automate.er, "async_validate_entity_ids", lambda registry, ids: _plain(ids)),
+    ):
+        assert await passes({"target": {"entity_id": "switch.lamp"}})
+        assert not await passes({"target": {"entity_id": "switch.addon"}})
+        assert not await passes(everything) and not await passes(guess)
+        assert await passes(guess, {"action": "switch.turn_off", **guess}), "what the person wrote stays"
+        entries["switch.addon"].disabled_by = "integration"
+        assert await passes(everything) and await passes(guess), "a home without such switches loses nothing"
+
+
+def _plain(ids):
+    if any("." not in one for one in ids):
+        raise automate.vol.Invalid("not an entity")
+    return ids
+
+
+async def still_starting() -> None:
+    """Until Home Assistant has started, the old automations are about to be turned on again."""
+    told = []
+    pult = Fake(trial=None, lock=asyncio.Lock())
+    connection = Fake(send_error=lambda *what: told.append(what[1]), send_result=lambda *what: told.append("done"), user=Fake(is_admin=True))
+    with patch("custom_components.pult._pult", return_value=pult):
+        for state in (CoreState.not_running, CoreState.starting):
+            await ws_try.__wrapped__.__wrapped__(Fake(state=state), connection, {"id": 1, "what": "listen", "of": ""})
+    assert told == ["starting", "starting"], told
+
+
 async def main() -> None:
+    await not_the_system()
+    await still_starting()
     await other_end()
     await half_written()
     await stopped_while_writing()

@@ -218,4 +218,21 @@ export default async (page, panel) => {
     node.draw();
     return seen.join();
   }) === 'true,1,streaming,0,1');
+  // What has run so far is counted by a reload from here, and lost by one from the page.
+  await page.reload();
+  await ready();
+  let loads = 0;
+  page.on('load', () => loads++);
+  await panel.evaluate(node => { node.editing = true; });
+  await pretend("data.version = '99.0.0'");
+  await panel.evaluate(node => { node.editing = true; });
+  await wait(2500);
+  ok('a new version waits while the person edits', loads === 0, loads);
+  await panel.evaluate(node => { node.editing = false; });
+  await wait(4000);
+  await ready();
+  ok('and then the open page loads itself anew', loads === 1, loads);
+  await pretend("data.version = '99.0.0'");
+  await wait(2500);
+  ok('once, whatever comes', loads === 1, loads);
 };

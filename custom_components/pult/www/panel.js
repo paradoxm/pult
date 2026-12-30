@@ -44,7 +44,7 @@ const WORDS = {
       invalid: text => `Such a dashboard cannot be saved: ${text}`,
       busy: 'The AI is changing the dashboard. Go on when it is done',
       decide: 'First decide whether to keep the proposed change',
-      stale: 'The dashboard was changed on another screen. Here is the new one, try again',
+      stale: 'The dashboard was changed on another screen. Here is what is there now, try again',
       off: 'Pult is not running. Wait a minute; if that does not help, turn it on in Settings → Devices & services',
     },
     up: 'Up', down: 'Down', toLeft: 'Left', toRight: 'Right', left: 'Earlier', right: 'Later', narrower: 'Narrower', wider: 'Wider', lower: 'Lower', taller: 'Taller',
@@ -81,7 +81,7 @@ const WORDS = {
       invalid: text => `Такой дашборд нельзя сохранить: ${text}`,
       busy: 'ИИ сейчас меняет дашборд. Продолжите, когда он закончит',
       decide: 'Сначала решите, оставить ли предложенное изменение',
-      stale: 'Дашборд изменили на другом экране. Теперь показан свежий, повторите правку',
+      stale: 'Дашборд изменили на другом экране. Теперь показан свежий, попробуйте ещё раз',
       off: 'Пульт не запущен. Подождите минуту; если не поможет, включите его в разделе «Настройки → Устройства и службы»',
     },
     up: 'Вверх', down: 'Вниз', toLeft: 'Влево', toRight: 'Вправо', left: 'Раньше', right: 'Позже', narrower: 'Уже', wider: 'Шире', lower: 'Ниже', taller: 'Выше',
@@ -336,7 +336,7 @@ class Widget {
   async call({slot, service, data, index, touched}) {
     const bound = index === 'all' ? [this.spec.bind?.[slot] ?? []].flat() : [this.bound(slot, index)];
     const draft = id => this.proposed && this.panel.draft(id);
-    const ids = bound.filter(id => this.panel.hass.states[id] || draft(id));
+    let ids = bound.filter(id => this.panel.hass.states[id] || draft(id));
     if (!ids.length || !/^[a-z_]+$/.test(service) || !this.plain(data)) return;
     // A proposed module works to be tried, but only under a finger: nobody has said yes to it yet.
     if (this.proposed && !(navigator.userActivation?.isActive !== false && this.panel.shadowRoot.activeElement === this.frame)) return;
@@ -346,17 +346,21 @@ class Widget {
     this.calls.push(now);
     const {hass, w} = this.panel;
     const {guarded, shades} = this.panel.data;
+    if (!touched) {
+      // A door must not open because a widget has a bug: it moves only under a finger, and so does what starts others,
+      // since that may move it too. With no answer, any may be such a one.
+      const door = id => guarded.includes(id.split('.')[0]) && !(id.startsWith('cover.') && shades.includes(hass.states[id].attributes.device_class));
+      const starts = {script: service !== 'turn_off', scene: true, automation: service === 'trigger'};
+      ids = ids.filter(id => !door(id));
+      const others = ids.filter(id => starts[id.split('.')[0]]);
+      if (!ids.length || others.length && (await hass.callWS({type: 'pult/risky', entities: others}).catch(() => others)).length) return;
+    }
     if (this.spec.confirm) {
       const domain = ids[0].split('.')[0];
       const localize = await hass.loadBackendTranslation?.('services', domain).catch(() => null);
       const does = domain === 'script' ? '' : `: ${localize?.(`component.${domain}.services.${service}.name`) || service.replaceAll('_', ' ')}`;
       if (!confirm(`${ids.map(id => this.entity(id).name).join(', ')}${does}. ${w.sure}`)) return;
     }
-    // A door must not open because a widget has a bug: it moves only under a finger, and so does what starts others,
-    // since that may move it too. With no answer, any may be such a one.
-    const starts = {script: service !== 'turn_off', scene: true, automation: service === 'trigger'};
-    const others = touched ? [] : ids.filter(id => starts[id.split('.')[0]]);
-    if (others.length && (await hass.callWS({type: 'pult/risky', entities: others}).catch(() => others)).length) return;
     const drafts = ids.filter(draft), real = ids.filter(id => !drafts.includes(id));
     for (const id of drafts) this.panel.attempt(...draft(id).order[service] || []);
     for (const domain of new Set(real.map(id => id.split('.')[0]))) {
@@ -364,11 +368,11 @@ class Widget {
       // Without a target it is not about this entity: `script.open_gate` opens the gate whatever it is called on.
       if (!hass.services[domain]?.[service]?.target || FILES.has(`${domain}.${service}`)) continue;
       const attributes = id => hass.states[id].attributes;
-      if (!touched && guarded.includes(domain) && !(domain === 'cover' && mine.every(id => shades.includes(attributes(id).device_class)))) continue;
       // The code goes from the person to Home Assistant; the module never sees it.
       let code;
-      if (domain === 'alarm_control_panel' && mine.some(id => attributes(id).code_format && (service === 'alarm_disarm' || attributes(id).code_arm_required))
-        || domain === 'lock' && (await Promise.all(mine.map(id => attributes(id).code_format && this.codeless(id)))).some(Boolean)) {
+      const locked = id => attributes(id).code_format && (domain === 'lock'
+        || domain === 'alarm_control_panel' && (service === 'alarm_disarm' || attributes(id).code_arm_required));
+      if ((await Promise.all(mine.map(id => locked(id) && this.codeless(id)))).some(Boolean)) {
         code = prompt(w.code);
         if (!code) continue;
       }
@@ -378,18 +382,18 @@ class Widget {
     }
   }
 
-  /** Whether Home Assistant has no code of its own for this lock. */
+  /** Whether Home Assistant has no code of its own for this lock or alarm. */
   async codeless(id) {
     const entry = await this.panel.hass.callWS({type: 'config/entity_registry/get', entity_id: id}).catch(() => null);
-    return !entry?.options?.lock?.default_code;
+    return !entry?.options?.[id.split('.')[0]]?.default_code;
   }
 
   /** Home Assistant fills in templates, and they see every entity. What a player opens may only be what a person could read in the layout. */
   plain(data) {
-    const texts = [data ?? {}], known = JSON.stringify(this.spec.options ?? {}), mine = Object.values(this.spec.bind || {}).flat();
+    const texts = new Set([data ?? {}]), known = JSON.stringify(this.spec.options ?? {}), mine = Object.values(this.spec.bind || {}).flat();
     const player = mine.some(id => id.startsWith('media_player.'));
     for (const one of texts) {
-      if (one && typeof one === 'object') texts.push(...Object.keys(one), ...Object.values(one));
+      if (one && typeof one === 'object') [...Object.keys(one), ...Object.values(one)].forEach(it => texts.add(it));
       else if (typeof one === 'string' && one.split(',').map(it => it.trim().toLowerCase()).some(it => this.panel.hass.states[it] && !mine.includes(it))) return false;
       else if (typeof one === 'string' && (/{[{%#]/.test(one) || player && ADDRESS.test(one) && !known.includes(JSON.stringify(one)))) return false;
     }
@@ -519,6 +523,7 @@ class PultPanel extends HTMLElement {
     this.clock = setInterval(() => {
       this.watch();
       this.feel();
+      this.renew();
       // Only the number changes: a button drawn anew under a finger would lose the touch.
       for (const node of this.log?.querySelectorAll('[data-since]') || []) node.textContent = this.passed(+node.dataset.since);
     }, 1000);
@@ -604,6 +609,16 @@ class PultPanel extends HTMLElement {
       this.drawn = false;
       this.trouble(this.w.errors.unreadable, true);
     }
+  }
+
+  /** After an update the old code of an open screen is replaced as soon as nobody is in the middle of something. */
+  renew() {
+    const version = this.data?.version;
+    if (!version || VERSION === `?v=${version}` || this.saves || this.deciding || this.editing || this.window || this.shadowRoot?.activeElement === this.input) return;
+    // Once: a copy kept by the browser must not make it reload for ever.
+    if (sessionStorage.getItem('pult-version') === version) return;
+    sessionStorage.setItem('pult-version', version);
+    location.reload();
   }
 
   trouble(text, damaged) {
@@ -1134,10 +1149,14 @@ class PultPanel extends HTMLElement {
 
   async decide(what) {
     // One at a time: a second touch would undo one more, and there is no way back from that.
-    if (this.deciding || what === 'undo' && !confirm(this.w.sureUndo)) return;
-    this.mine = null;
+    if (this.deciding) return;
     this.deciding = true;
-    await this.send({type: 'pult/decide', what});
+    await this.saving;
+    const {seen} = this.data;
+    if (what !== 'undo' || confirm(this.w.sureUndo)) {
+      this.mine = null;
+      await this.send({type: 'pult/decide', what, seen});
+    }
     this.deciding = false;
   }
 
@@ -1150,7 +1169,10 @@ class PultPanel extends HTMLElement {
     this.saving = this.saving.then(async () => {
       const base = this.data.revision;
       const saved = await this.send({type: 'pult/save', layout, base, more: this.mine === base});
-      if (saved) this.mine = this.data.revision = saved.revision;
+      if (saved) {
+        Object.assign(this.data, saved);
+        this.mine = saved.revision;
+      }
       this.saves--;
       this.load();
     });

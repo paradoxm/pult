@@ -420,6 +420,14 @@ class Workspace:
             return None
         return proposal
 
+    def seen(self) -> str:
+        """The same while the dashboard, what is proposed and the way back are, so that a screen decides on what it shows."""
+        try:
+            current = self.load()
+        except (OSError, ValueError):
+            current = None
+        return revision({"current": current, "proposal": self.load_proposal(), "versions": self.versions()})
+
     def versions(self) -> list[int]:
         if not self.history.exists():
             return []

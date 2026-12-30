@@ -689,7 +689,7 @@ class PultPanel extends HTMLElement {
         list.append(...run.steps.map((step, n) => el('li', {className: step.state},
           el('i', {textContent: signs[step.state]}), actions[n] ? line(tell.action(actions[n])) : String(n + 1),
           step.since ? count(step.since) : el('span', {textContent: step.took === undefined ? '' : `${Math.round(step.took)} ${w.sec}`}),
-          el('small', {textContent: step.state === 'silent' ? w.silent(step.who.map(id => this.hass.states[id]?.attributes.friendly_name || id).join(', ')) : step.why || (step.state === 'sent' && step.asked ? w.asked : w[step.state]) || ''}))));
+          el('small', {textContent: step.state === 'silent' ? w.silent(step.who.map(id => this.hass.states[id]?.attributes.friendly_name || id).join(', ')) : step.why || (step.state !== 'sent' ? w[step.state] : step.asked ? w.asked : (actions[n]?.action || actions[n]?.service) && w.sent) || ''}))));
       }
       return list;
     });

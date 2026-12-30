@@ -102,11 +102,11 @@ export default async (page, panel) => {
   ok('and off', await until(async () => !(await get()).listening));
   await press('Вернуть');
 
-  await ask(`with a button, exactly ${JSON.stringify({scripts: {only_if: {alias: 'Если темно', sequence: [{condition: 'state', entity_id: 'switch.ac', state: 'on'}, {action: 'light.turn_on', target: lamp}]}}})}`);
+  await ask(`with a button, exactly ${JSON.stringify({scripts: {only_if: {alias: 'Если темно', sequence: [{delay: 1}, {condition: 'state', entity_id: 'switch.ac', state: 'on'}, {action: 'light.turn_on', target: lamp}]}}})}`);
   await call('switch.turn_off', 'switch.ac');
   await panel.locator('[data-id=gates] > iframe').contentFrame().getByText('Если темно').click();
   await until(async () => (await text()).includes('Закончено раньше'));
-  await says('a script that ended at its condition is not called done', 'Закончено раньше', '– Дальше, только если AC: Включено Не выполнено', '– Включить: Bed Light Не выполнено');
+  await says('a script that ended at its condition is not called done', 'Закончено раньше', '✓ Подождать 1 с 1 с – Дальше, только если AC: Включено Не выполнено', '– Включить: Bed Light Не выполнено');
   await press('Вернуть');
   await ask(`exactly ${JSON.stringify({automations: {hall: {alias: 'Свет в коридоре', use_blueprint: {path: 'homeassistant/motion_light.yaml', input: {motion_entity: 'binary_sensor.movement_backyard', light_target: lamp}}}}})}`);
   await says('one made from a blueprint shows what it is made from', 'Свет в коридоре новое', 'homeassistant/motion_light.yaml', 'light.bed_light');

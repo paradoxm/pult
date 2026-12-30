@@ -4,8 +4,6 @@
 
 https://github.com/user-attachments/assets/4d77c5f0-6cd8-4e9a-8dfa-5b16381eb8a6
 
-![Pult](docs/pult.png)
-
 Press the AI button in the corner and type *"add a temperature graph for the bedroom"*, *"swap the music and the heating"* or *"make the
 lights blue"*. The change appears on the screen, marked as proposed, with two buttons: **Keep** and
 **Put back**. If there is no widget for what you want, the AI draws one.
@@ -17,6 +15,8 @@ lights blue"*. The change appears on the screen, marked as proposed, with two bu
 > Early version. It works, but expect rough edges and changes between releases.
 
 ## What you get
+
+![Pult](docs/pult.png)
 
 - **A dashboard on the first start.** Pult reads your floors, areas and devices from Home Assistant
   and makes a page for the home and one for each floor.
@@ -41,7 +41,8 @@ lights blue"*. The change appears on the screen, marked as proposed, with two bu
 - **One look.** *"Give everything a thin frame"*, *"rounder"*: the look belongs to the whole dashboard, and the next
   widget the AI draws follows it.
 - **Editing by hand**, for when moving a widget is quicker than asking.
-- **Tablet and phone**, in English and Russian.
+- **On the wall and in your pocket.** The same dashboard rearranges itself for a phone.
+- **In your language**, if it is English or Russian: Pult follows your Home Assistant profile.
 
 ## Install
 
